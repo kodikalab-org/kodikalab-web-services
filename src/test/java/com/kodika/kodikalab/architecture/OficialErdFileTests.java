@@ -51,6 +51,7 @@ class OficialErdFileTests {
             case "SERIAL", "INT", "INTEGER" -> "integer";
             case "TIMESTAMP WITH TIME ZONE" -> "timestamp with time zone";
             case "TEXT" -> "text";
+            case "BIGINT" -> "bigint";
             case "JSONB" -> "jsonb";
             case "TEXT[]" -> "ARRAY";
             default -> type;
