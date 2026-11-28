@@ -187,6 +187,22 @@ class CodeforcesApiClientTests {
     }
 
     @Test
+    void recentSubmissionsKeepTheJudgingDetailUsedToVerifyASolution() {
+        body.set("""
+                {"status":"OK","result":[
+                  {"id":397764659,"creationTimeSeconds":1794066634,"verdict":"WRONG_ANSWER","passedTestCount":24,
+                   "programmingLanguage":"C++23 (GCC 14-64, msys2)","timeConsumedMillis":46,
+                   "memoryConsumedBytes":102400,"problem":{"contestId":2279,"index":"E"}}]}
+                """);
+
+        var submissions = client.findRecentSubmissions("test_handle", 1000);
+
+        assertThat(lastQuery.get()).isEqualTo("handle=test_handle&from=1&count=1000");
+        assertThat(submissions).containsExactly(new CodeforcesSubmission(1794066634, 2279, "E", null,
+                "WRONG_ANSWER", 397764659L, 24, "C++23 (GCC 14-64, msys2)", 46, 102_400L));
+    }
+
+    @Test
     void strictInfoDistinguishesMissingHandleFromUnavailability() {
         status.set(400);
         body.set("{\"status\":\"FAILED\",\"comment\":\"handles: User with handle missing_handle not found\"}");
