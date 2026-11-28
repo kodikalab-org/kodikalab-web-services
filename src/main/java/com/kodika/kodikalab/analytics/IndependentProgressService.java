@@ -1,6 +1,8 @@
 package com.kodika.kodikalab.analytics;
 
+import com.kodika.kodikalab.analytics.dto.CodeforcesVerification;
 import com.kodika.kodikalab.analytics.dto.TeamProgressResponse;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesClient;
 import com.kodika.kodikalab.analytics.dto.TeamProgressResponse.Registration;
 import com.kodika.kodikalab.analytics.dto.TeamRankingResponse.Status;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
@@ -18,13 +20,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class IndependentProgressService {
+    static final int RECENT_SUBMISSIONS = 1000;
     private final ProblemResolutionService resolutionService;
     private final TeamRankingService rankingService;
     private final GroupMembershipService membershipService;
     private final CurrentUserResolver currentUserResolver;
 
+    private final CodeforcesClient codeforcesClient;
+
     public IndependentProgressService(ProblemResolutionService resolutionService, TeamRankingService rankingService,
-                                      GroupMembershipService membershipService, CurrentUserResolver currentUserResolver) {
+                                      GroupMembershipService membershipService, CurrentUserResolver currentUserResolver,
+                                      CodeforcesClient codeforcesClient) {
+        this.codeforcesClient = codeforcesClient;
         this.resolutionService = resolutionService;
         this.rankingService = rankingService;
         this.membershipService = membershipService;
@@ -41,6 +48,19 @@ public class IndependentProgressService {
                     Map.of("membershipId", "La resolución y el avance deben pertenecer a la misma membresía"));
         }
         return new Registration(resolution, "MANUAL_PROVISIONAL", progress);
+    }
+
+    /**
+     * Brings the real results from Codeforces. It is deliberately not transactional: no database transaction stays
+     * open while Codeforces answers.
+     */
+    public CodeforcesVerification verifyOnCodeforces(Integer teamId, Integer competitionProblemId) {
+        Integer userId = activePractitionerId();
+        var target = resolutionService.codeforcesTarget(teamId, competitionProblemId);
+        var submissions = codeforcesClient.findRecentSubmissions(target.handle(), RECENT_SUBMISSIONS);
+        var saved = resolutionService.saveCodeforcesSubmissions(teamId, competitionProblemId, submissions);
+        return new CodeforcesVerification(target.handle(), saved.found(), saved.imported(), saved.updated(),
+                saved.pending(), calculate(teamId, userId));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

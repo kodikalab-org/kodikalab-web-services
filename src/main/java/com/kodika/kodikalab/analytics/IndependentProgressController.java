@@ -1,5 +1,6 @@
 package com.kodika.kodikalab.analytics;
 
+import com.kodika.kodikalab.analytics.dto.CodeforcesVerification;
 import com.kodika.kodikalab.analytics.dto.TeamProgressResponse;
 import com.kodika.kodikalab.analytics.dto.TeamProgressResponse.Registration;
 import com.kodika.kodikalab.competitions.problemresolution.dto.ManualResolutionRequest;
@@ -26,6 +27,12 @@ public class IndependentProgressController {
     public Registration register(@PathVariable Integer teamId, @PathVariable Integer competitionProblemId,
                                  @RequestBody ManualResolutionRequest request) {
         return service.register(teamId, competitionProblemId, request);
+    }
+
+    @PostMapping("/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions/codeforces")
+    public CodeforcesVerification verifyOnCodeforces(@PathVariable Integer teamId,
+                                                     @PathVariable Integer competitionProblemId) {
+        return service.verifyOnCodeforces(teamId, competitionProblemId);
     }
 
     @GetMapping("/analytics/teams/{teamId}/progress/me")

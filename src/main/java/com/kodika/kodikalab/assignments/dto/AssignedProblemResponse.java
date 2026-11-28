@@ -32,6 +32,12 @@ public record AssignedProblemResponse(Integer competitionProblemId, String lette
     }
 
     public record AttemptInfo(Integer resolutionId, Verdict verdict, String language, OffsetDateTime submittedAt,
-                              String evidenceUrl) {
+                              String evidenceUrl, Long externalSubmissionId, String externalVerdict,
+                              Integer passedTests) {
+
+        public AttemptInfo(Integer resolutionId, Verdict verdict, String language, OffsetDateTime submittedAt,
+                           String evidenceUrl) {
+            this(resolutionId, verdict, language, submittedAt, evidenceUrl, null, null, null);
+        }
     }
 }
