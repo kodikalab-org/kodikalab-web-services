@@ -14,6 +14,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.OffsetDateTime;
 import lombok.Getter;
 import lombok.Setter;
@@ -27,7 +28,9 @@ import org.hibernate.annotations.ColumnDefault;
 @Entity
 @Table(name = "resolucion_problema",
         indexes = @Index(name = "idx_resolucion_problema_competencia_problema_id",
-                columnList = "competencia_problema_id"))
+                columnList = "competencia_problema_id"),
+        uniqueConstraints = @UniqueConstraint(name = "uq_resolucion_problema_envio_externo",
+                columnNames = {"practicante_grupo_id", "competencia_problema_id", "id_envio_externo"}))
 @Getter
 @Setter
 public class ProblemResolution {
@@ -71,4 +74,16 @@ public class ProblemResolution {
 
     @Column(name = "url_evidencia", length = 500)
     private String evidenceUrl;
+
+    /** Submission id in the external judge; null for resolutions declared by hand. */
+    @Column(name = "id_envio_externo")
+    private Long externalSubmissionId;
+
+    /** Verdict exactly as the external judge reported it, e.g. RUNTIME_ERROR. */
+    @Column(name = "veredicto_externo", length = 40)
+    private String externalVerdict;
+
+    /** Tests passed before the verdict; a failure happened on the next one. */
+    @Column(name = "tests_pasados")
+    private Integer passedTests;
 }

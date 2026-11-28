@@ -79,7 +79,16 @@ public class CodeforcesApiClient implements CodeforcesClient, CodeforcesProblemC
     @Override
     public List<CodeforcesSubmission> findSubmissions(String handle) {
         // Omitting count returns the complete history, not only a recent page.
-        JsonNode submissions = request("/user.status?handle=" + encode(handle) + "&from=1");
+        return readSubmissions("/user.status?handle=" + encode(handle) + "&from=1");
+    }
+
+    @Override
+    public List<CodeforcesSubmission> findRecentSubmissions(String handle, int count) {
+        return readSubmissions("/user.status?handle=" + encode(handle) + "&from=1&count=" + count);
+    }
+
+    private List<CodeforcesSubmission> readSubmissions(String path) {
+        JsonNode submissions = request(path);
         List<CodeforcesSubmission> result = new ArrayList<>();
         for (JsonNode submission : submissions) {
             JsonNode problem = submission.path("problem");
@@ -90,7 +99,13 @@ public class CodeforcesApiClient implements CodeforcesClient, CodeforcesProblemC
                     problem.hasNonNull("contestId") ? problem.get("contestId").asInt() : null,
                     problem.get("index").asString(),
                     problem.hasNonNull("rating") ? problem.get("rating").asInt() : null,
-                    submission.path("verdict").asString(null)));
+                    submission.path("verdict").asString(null),
+                    submission.hasNonNull("id") ? submission.get("id").asLong() : null,
+                    submission.hasNonNull("passedTestCount") ? submission.get("passedTestCount").asInt() : null,
+                    submission.path("programmingLanguage").asString(null),
+                    submission.hasNonNull("timeConsumedMillis") ? submission.get("timeConsumedMillis").asInt() : null,
+                    submission.hasNonNull("memoryConsumedBytes")
+                            ? submission.get("memoryConsumedBytes").asLong() : null));
         }
         return List.copyOf(result);
     }

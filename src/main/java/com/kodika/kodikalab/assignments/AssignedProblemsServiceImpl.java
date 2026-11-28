@@ -230,7 +230,8 @@ public class AssignedProblemsServiceImpl implements AssignedProblemsService {
 
     private static AttemptInfo attemptInfo(MemberAttempt attempt) {
         return new AttemptInfo(attempt.resolutionId(), attempt.verdict(), attempt.language(), attempt.submittedAt(),
-                attempt.evidenceUrl());
+                attempt.evidenceUrl(), attempt.externalSubmissionId(), attempt.externalVerdict(),
+                attempt.passedTests());
     }
 
     private static List<AssignedProblemResponse> filter(List<AssignedProblemResponse> items,

@@ -686,6 +686,9 @@ class AssignmentsIntegrationTests {
     }
 
     private ResultActions resolve(String session, int assignmentId, String json) throws Exception {
+        // Only problems from judges that cannot be verified are still declared by hand.
+        jdbc.update("UPDATE problema SET plataforma_origen = 'CSES' WHERE id = "
+                + "(SELECT problema_id FROM competencia_problema WHERE id = ?)", assignmentId);
         return mvc.perform(post("/api/competitions/teams/" + teamId + "/problems/" + assignmentId + "/resolutions")
                 .contextPath("/api").with(Bearer.of(session)).contentType(MediaType.APPLICATION_JSON).content(json));
     }

@@ -105,7 +105,10 @@ class ErdSchemaIntegrationTests {
                 col("memoria_usada_kb", INT, null, NULL, "0"),
                 col("fecha_envio", TIMESTAMPTZ, null, NOT_NULL, "CURRENT_TIMESTAMP"),
                 col("competencia_problema_id", INT, null, NOT_NULL), col("practicante_grupo_id", INT, null, NOT_NULL),
-                col("url_evidencia", VARCHAR, 500, NULL)));
+                col("url_evidencia", VARCHAR, 500, NULL),
+                // Verification against an external judge (docs/sdd/assets/migracion_verificacion_codeforces.sql).
+                col("id_envio_externo", "bigint", null, NULL), col("veredicto_externo", VARCHAR, 40, NULL),
+                col("tests_pasados", INT, null, NULL)));
         ERD.put("material", List.of(
                 col("id", INT, null, NOT_NULL), col("problema_id", INT, null, NULL),
                 col("titulo", VARCHAR, 200, NOT_NULL), col("autor", VARCHAR, 150, NULL),

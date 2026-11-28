@@ -14,6 +14,7 @@ import com.kodika.kodikalab.competitions.competition.dto.CompetitionDetail;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemService;
 import com.kodika.kodikalab.competitions.competitionproblem.dto.AssignmentData;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolutionService;
+import com.kodika.kodikalab.competitions.problemresolution.CodeforcesVerdicts;
 import com.kodika.kodikalab.competitions.problemresolution.Verdict;
 import com.kodika.kodikalab.competitions.problemresolution.dto.CompetitionAttempt;
 import com.kodika.kodikalab.problems.problem.ProblemService;
@@ -205,7 +206,8 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
         }
         // Una respuesta pendiente de verificar no penaliza: solo las ya juzgadas como fallidas.
         int wrong = (int) attempts.subList(0, accepted).stream()
-                .filter(attempt -> attempt.verdict() != Verdict.PENDIENTE).count();
+                .filter(attempt -> attempt.verdict() != Verdict.PENDIENTE
+                        && CodeforcesVerdicts.penalizes(attempt.externalVerdict())).count();
         Integer minutes = startsAt == null || attempts.get(accepted).submittedAt() == null ? null
                 : (int) Math.max(0, Duration.between(startsAt, attempts.get(accepted).submittedAt()).toMinutes());
         return new Evaluated(new Cell(assignment.competitionProblemId(), assignment.letter(), result, accepted + 1,

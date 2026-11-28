@@ -404,7 +404,8 @@
           "c_rsp_fec",
           "c_rsp_cpp",
           "IJkt8hREWfSCiWLPerHT8",
-          "c_rsp_evidencia"
+          "c_rsp_evidencia",
+          "c_rsp_envio_externo", "c_rsp_veredicto_externo", "c_rsp_tests_pasados"
         ],
         "seqColumnIds": [
           "c_rsp_id",
@@ -416,7 +417,8 @@
           "c_rsp_pg",
           "c_rsp_cpp",
           "IJkt8hREWfSCiWLPerHT8",
-          "c_rsp_evidencia"
+          "c_rsp_evidencia",
+          "c_rsp_envio_externo", "c_rsp_veredicto_externo", "c_rsp_tests_pasados"
         ],
         "ui": {
           "x": 3081.5288,
@@ -2436,6 +2438,9 @@
           "createAt": 1790989509851
         }
       },
+      "c_rsp_envio_externo": {"id":"c_rsp_envio_externo","tableId":"t_resolucion_problema","name":"id_envio_externo","comment":"ID del envio en el juez externo; nulo en registros manuales.","dataType":"BIGINT","default":"","options":0,"ui":{"keys":0,"widthName":70,"widthComment":60,"widthDataType":81,"widthDefault":60},"meta":{"updateAt":1795887694872,"createAt":1795887694872}},
+      "c_rsp_veredicto_externo": {"id":"c_rsp_veredicto_externo","tableId":"t_resolucion_problema","name":"veredicto_externo","comment":"Veredicto tal como lo informa el juez externo.","dataType":"VARCHAR(40)","default":"","options":0,"ui":{"keys":0,"widthName":70,"widthComment":60,"widthDataType":81,"widthDefault":60},"meta":{"updateAt":1795887694872,"createAt":1795887694872}},
+      "c_rsp_tests_pasados": {"id":"c_rsp_tests_pasados","tableId":"t_resolucion_problema","name":"tests_pasados","comment":"Tests superados antes del veredicto.","dataType":"INT","default":"","options":0,"ui":{"keys":0,"widthName":70,"widthComment":60,"widthDataType":81,"widthDefault":60},"meta":{"updateAt":1795887694872,"createAt":1795887694872}},
       "c_rsp_evidencia": {
         "id": "c_rsp_evidencia",
         "tableId": "t_resolucion_problema",

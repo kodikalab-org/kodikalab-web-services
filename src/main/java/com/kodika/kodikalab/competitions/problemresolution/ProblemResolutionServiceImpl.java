@@ -1,5 +1,17 @@
 package com.kodika.kodikalab.competitions.problemresolution;
 
+import com.kodika.kodikalab.common.exception.FieldValidationException;
+import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.problemresolution.dto.CodeforcesImport;
+import com.kodika.kodikalab.competitions.problemresolution.dto.CodeforcesTarget;
+import com.kodika.kodikalab.problems.codeforces.CodeforcesProblemCode;
+import com.kodika.kodikalab.problems.problem.Problem;
+import com.kodika.kodikalab.problems.problem.SourcePlatform;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesSubmission;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Objects;
 import com.kodika.kodikalab.competitions.problemresolution.dto.CompetitionAttempt;
 import com.kodika.kodikalab.competitions.problemresolution.dto.MemberAttempt;
 import com.kodika.kodikalab.competitions.problemresolution.dto.TeamResolutionData;
@@ -69,6 +81,137 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public TeamResolutionData registerManualAccepted(Integer teamId, Integer competitionProblemId,
                                                      ManualResolutionRequest request) {
+        Eligibility eligibility = eligibility(teamId, competitionProblemId);
+        GroupMembership membership = eligibility.membership();
+        CompetitionProblem assignment = eligibility.assignment();
+        validateRequest(request);
+        if (assignment.getCompetition().getStatus() == CompetitionStatus.PROGRAMADA) {
+            throw new ConflictException(
+                    "La competencia aún no ha comenzado: el coach debe iniciarla antes de registrar resoluciones");
+        }
+        if (assignment.getProblem().getSourcePlatform() == SourcePlatform.CODEFORCES) {
+            throw new ConflictException(
+                    "Los problemas de Codeforces no se registran a mano: usa \"Verificar en Codeforces\"");
+        }
+        if (problemResolutionRepository.existsByMembershipIdAndCompetitionProblemIdAndVerdict(
+                membership.getId(), competitionProblemId, Verdict.ACCEPTED)) {
+            throw new ConflictException("Ya existe una resolución ACCEPTED para esta membresía y problema de competencia");
+        }
+        ProblemResolution resolution = new ProblemResolution();
+        resolution.setMembership(membership);
+        resolution.setCompetitionProblem(assignment);
+        resolution.setVerdict(Verdict.ACCEPTED);
+        resolution.setLanguage(request.language().strip());
+        resolution.setEvidenceUrl(request.evidenceUrl() == null || request.evidenceUrl().isBlank()
+                ? null : request.evidenceUrl().strip());
+        resolution.setSubmittedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        ProblemResolution saved = problemResolutionRepository.saveAndFlush(resolution);
+        return new TeamResolutionData(saved.getId(), membership.getId(), teamId, assignment.getId(),
+                assignment.getCompetition().getId(), teamId, assignment.getProblem().getId(), saved.getVerdict());
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public CodeforcesTarget codeforcesTarget(Integer teamId, Integer competitionProblemId) {
+        return target(eligibility(teamId, competitionProblemId));
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public CodeforcesImport saveCodeforcesSubmissions(Integer teamId, Integer competitionProblemId,
+                                                      List<CodeforcesSubmission> submissions) {
+        // Checked again because Codeforces was queried outside the transaction; the membership stays locked.
+        Eligibility eligibility = eligibility(teamId, competitionProblemId);
+        CodeforcesTarget target = target(eligibility);
+        Map<Long, ProblemResolution> stored = new HashMap<>();
+        for (ProblemResolution resolution : problemResolutionRepository
+                .findByMembershipIdAndCompetitionProblemId(eligibility.membership().getId(), competitionProblemId)) {
+            if (resolution.getExternalSubmissionId() != null) {
+                stored.put(resolution.getExternalSubmissionId(), resolution);
+            }
+        }
+        List<CodeforcesSubmission> matching = submissions.stream()
+                .filter(submission -> submission.id() != null
+                        && Integer.valueOf(target.contestId()).equals(submission.contestId())
+                        && target.index().equalsIgnoreCase(submission.index())
+                        && submission.creationTimeSeconds() >= target.since().toEpochSecond())
+                .sorted(Comparator.comparingLong(CodeforcesSubmission::creationTimeSeconds))
+                .toList();
+        int imported = 0;
+        int updated = 0;
+        boolean pending = false;
+        for (CodeforcesSubmission submission : matching) {
+            Verdict verdict = CodeforcesVerdicts.toVerdict(submission.verdict());
+            pending |= verdict == Verdict.PENDIENTE;
+            ProblemResolution resolution = stored.get(submission.id());
+            if (resolution == null) {
+                resolution = new ProblemResolution();
+                resolution.setMembership(eligibility.membership());
+                resolution.setCompetitionProblem(eligibility.assignment());
+                resolution.setExternalSubmissionId(submission.id());
+                imported++;
+            } else if (resolution.getVerdict() == verdict
+                    && Objects.equals(resolution.getExternalVerdict(), submission.verdict())
+                    && Objects.equals(resolution.getPassedTests(), submission.passedTestCount())) {
+                continue;
+            } else {
+                updated++;
+            }
+            apply(resolution, submission, verdict, target);
+            problemResolutionRepository.save(resolution);
+        }
+        return new CodeforcesImport(eligibility.membership().getId(), matching.size(), imported, updated, pending);
+    }
+
+    private static void apply(ProblemResolution resolution, CodeforcesSubmission submission, Verdict verdict,
+                              CodeforcesTarget target) {
+        String language = submission.programmingLanguage() == null || submission.programmingLanguage().isBlank()
+                ? "Desconocido" : submission.programmingLanguage().strip();
+        resolution.setVerdict(verdict);
+        resolution.setExternalVerdict(submission.verdict());
+        resolution.setPassedTests(submission.passedTestCount());
+        resolution.setLanguage(language.substring(0, Math.min(language.length(), 30)));
+        resolution.setExecutionTimeMs(submission.timeConsumedMillis());
+        resolution.setMemoryUsedKb(submission.memoryConsumedBytes() == null
+                ? null : Math.toIntExact(submission.memoryConsumedBytes() / 1024));
+        resolution.setSubmittedAt(Instant.ofEpochSecond(submission.creationTimeSeconds()).atOffset(ZoneOffset.UTC));
+        resolution.setEvidenceUrl("https://codeforces.com/contest/" + target.contestId()
+                + "/submission/" + submission.id());
+    }
+
+    private CodeforcesTarget target(Eligibility eligibility) {
+        Competition competition = eligibility.assignment().getCompetition();
+        if (competition.getStatus() == CompetitionStatus.PROGRAMADA) {
+            throw new ConflictException(
+                    "La competencia aún no ha comenzado: el coach debe iniciarla antes de verificar envíos");
+        }
+        var problem = eligibility.assignment().getProblem();
+        if (problem.getSourcePlatform() != SourcePlatform.CODEFORCES) {
+            throw new ConflictException("Solo los problemas de Codeforces se pueden verificar");
+        }
+        if (competition.getStartsAt() == null) {
+            throw new ConflictException("La competencia no tiene fecha de inicio: no se pueden verificar sus envíos");
+        }
+        String handle = eligibility.membership().getPractitioner().getCodeforcesHandle();
+        if (handle == null || handle.isBlank()) {
+            throw new ConflictException("Agrega tu usuario de Codeforces en tu perfil para verificar tus envíos");
+        }
+        CodeforcesProblemCode code = codeOf(problem);
+        return new CodeforcesTarget(handle.strip(), code.contestId(), code.index(), competition.getStartsAt());
+    }
+
+    private static CodeforcesProblemCode codeOf(Problem problem) {
+        for (String candidate : new String[] {problem.getSourceCode(), problem.getUrl()}) {
+            try {
+                return CodeforcesProblemCode.parse(candidate);
+            } catch (FieldValidationException ignored) {
+                // The link is tried when the short code cannot be read.
+            }
+        }
+        throw new ConflictException("No se puede identificar este problema en Codeforces");
+    }
+
+    private Eligibility eligibility(Integer teamId, Integer competitionProblemId) {
         var user = currentUserResolver.currentUser();
         if (user.getStatus() != UserStatus.ACTIVO || user.getRole() != Role.PRACTICANTE
                 || user.getId() == null || user.getId() <= 0) {
@@ -96,26 +239,10 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         CompetitionProblem assignment = assignmentRepository.findById(competitionProblemId)
                 .orElseThrow(() -> new NotFoundException("El problema no está asignado a una competencia existente"));
         validateAssignment(teamId, competitionProblemId, assignment);
-        validateRequest(request);
-        if (assignment.getCompetition().getStatus() == CompetitionStatus.PROGRAMADA) {
-            throw new ConflictException(
-                    "La competencia aún no ha comenzado: el coach debe iniciarla antes de registrar resoluciones");
-        }
-        if (problemResolutionRepository.existsByMembershipIdAndCompetitionProblemIdAndVerdict(
-                membership.getId(), competitionProblemId, Verdict.ACCEPTED)) {
-            throw new ConflictException("Ya existe una resolución ACCEPTED para esta membresía y problema de competencia");
-        }
-        ProblemResolution resolution = new ProblemResolution();
-        resolution.setMembership(membership);
-        resolution.setCompetitionProblem(assignment);
-        resolution.setVerdict(Verdict.ACCEPTED);
-        resolution.setLanguage(request.language().strip());
-        resolution.setEvidenceUrl(request.evidenceUrl() == null || request.evidenceUrl().isBlank()
-                ? null : request.evidenceUrl().strip());
-        resolution.setSubmittedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        ProblemResolution saved = problemResolutionRepository.saveAndFlush(resolution);
-        return new TeamResolutionData(saved.getId(), membership.getId(), teamId, assignment.getId(),
-                assignment.getCompetition().getId(), teamId, assignment.getProblem().getId(), saved.getVerdict());
+        return new Eligibility(membership, assignment);
+    }
+
+    private record Eligibility(GroupMembership membership, CompetitionProblem assignment) {
     }
 
     private void validateAssignment(Integer teamId, Integer assignmentId, CompetitionProblem assignment) {

@@ -39,7 +39,8 @@ class IndependentProgressServiceTests {
         rankings = mock(TeamRankingService.class);
         memberships = mock(GroupMembershipService.class);
         resolver = mock(CurrentUserResolver.class);
-        service = new IndependentProgressService(resolutions, rankings, memberships, resolver);
+        service = new IndependentProgressService(resolutions, rankings, memberships, resolver,
+                mock(com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesClient.class));
         user = new User();
         user.setId(10);
         user.setRole(Role.PRACTICANTE);

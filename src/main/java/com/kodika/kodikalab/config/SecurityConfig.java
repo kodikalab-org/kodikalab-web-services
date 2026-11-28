@@ -96,7 +96,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/teams/{id}/memberships/{memberId}/clarification")
                         .hasRole(PRACTICANTE)                                                                     // US-06
                         .requestMatchers(HttpMethod.POST,
-                                "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions")
+                                "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions",
+                                "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions/codeforces")
                         .hasRole(PRACTICANTE)                                                                     // US-09/14
                         .requestMatchers(HttpMethod.GET, "/analytics/teams/{teamId}/progress/me")
                         .hasRole(PRACTICANTE)                                                                     // US-14

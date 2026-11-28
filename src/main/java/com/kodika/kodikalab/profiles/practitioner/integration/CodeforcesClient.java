@@ -15,4 +15,9 @@ public interface CodeforcesClient {
     default List<CodeforcesSubmission> findSubmissions(String handle) {
         throw new CodeforcesUnavailableException();
     }
+
+    /** Only the newest submissions, enough to verify a solution without downloading the whole history. */
+    default List<CodeforcesSubmission> findRecentSubmissions(String handle, int count) {
+        return findSubmissions(handle);
+    }
 }
