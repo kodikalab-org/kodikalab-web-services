@@ -364,7 +364,7 @@ class PracticeToolsTests {
         var chart = data.toResponse("c-1", "practice", "text").chart();
         assertThat(chart.labels()).containsExactly("Hasta 999");
         assertThat(chart.values()).containsExactly(java.math.BigDecimal.valueOf(4));
-        assertThat(chart.unit()).isEqualTo(" resueltos");
+        assertThat(chart.unit()).isEmpty();
     }
 
     @Test

@@ -58,7 +58,7 @@ public class PracticeTools {
         }
         var buckets = summary.solvedByDifficulty();
         if (!buckets.isEmpty()) {
-            ResponseData.from(context).setChart(new ChartData("Resueltos por dificultad", " resueltos",
+            ResponseData.from(context).setChart(new ChartData("Resueltos por dificultad", "",
                     buckets.stream().map(CodeforcesProfileSummaryService.Bucket::label).toList(),
                     buckets.stream().map(bucket -> BigDecimal.valueOf(bucket.solved())).toList()));
         }
