@@ -300,3 +300,9 @@ de modelo, hay que repetir la prueba real:
 ```bash
 ./mvnw test -Dtest=InsightToolsLiveTests -Dai.smoke=ai-groq
 ```
+
+Con `ai-groq` se usan dos modelos. `GROQ_CHAT_MODEL` (por defecto `openai/gpt-oss-20b`) atiende el router, la
+navegación y la conversación. `GROQ_REASONING_MODEL` (por defecto `openai/gpt-oss-120b`, con
+`GROQ_REASONING_EFFORT=low`) atiende los agentes con tools; si queda vacío, usan el primero. Ante un `429`, el cliente
+espera lo que indique el proveedor y reintenta esa llamada hasta 3 veces sin repetir las tools. El log `AI call` muestra
+el modelo y los tokens de cada ronda.

@@ -12,7 +12,10 @@ spring:
       api-key: ${GROQ_API_KEY}
       # Spring AI 2.0 usa el SDK oficial de OpenAI: la URL base debe incluir la versión (/v1).
       base-url: https://api.groq.com/openai/v1
+      # Ante un 429, el cliente espera lo que indique Groq (retry-after) y reintenta esa llamada; las tools no se repiten.
+      max-retries: 3
       chat:
+        # Modelo rápido: router, navegación y conversación.
         model: ${GROQ_CHAT_MODEL:openai/gpt-oss-20b}
         temperature: 0
         # gpt-oss devuelve reasoning_content y Groq lo rechaza cuando Spring AI lo reenvía en el ciclo de tools.
@@ -26,3 +29,10 @@ spring:
       audio:
         transcription:
           model: ${GROQ_TRANSCRIPTION_MODEL:whisper-large-v3-turbo}
+
+# Modelo de razonamiento para los agentes con tools. Con esfuerzo bajo gasta menos tokens del cupo por minuto.
+kodikalab:
+  agent:
+    reasoning:
+      model: ${GROQ_REASONING_MODEL:openai/gpt-oss-120b}
+      effort: ${GROQ_REASONING_EFFORT:low}

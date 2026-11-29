@@ -22,6 +22,9 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -56,6 +59,9 @@ public class AgentService {
     private final AgentRateLimiter rateLimiter;
     private final NavigationWorkflow navigation;
     private final UserContextBuilder userContext;
+    /** Model for the agents that reason with tools; empty keeps the configured one. */
+    private String reasoningModel = "";
+    private String reasoningEffort = "";
 
     public AgentService(CurrentUserResolver currentUserResolver, RoutingWorkflow routing, List<AgentDefinition> agents,
                         ObjectProvider<ChatModel> chatModels, ObjectProvider<ChatClient.Builder> chatClients,
@@ -69,6 +75,17 @@ public class AgentService {
         this.rateLimiter = rateLimiter;
         this.navigation = navigation;
         this.userContext = userContext;
+    }
+
+    /**
+     * The router, navigation and conversation keep the configured model, which should be the fast one. Only the agents
+     * with tools use this one, so most of their tokens go to a different model.
+     */
+    @Autowired
+    void useReasoningModel(@Value("${kodikalab.agent.reasoning.model:}") String model,
+                           @Value("${kodikalab.agent.reasoning.effort:}") String effort) {
+        this.reasoningModel = model.strip();
+        this.reasoningEffort = effort.strip();
     }
 
     public AgentResponse chat(ChatRequest request) {
@@ -128,14 +145,22 @@ public class AgentService {
         String system = systemPrompt(agent, request.teamId() != null)
                 + userContext.build(user, agent.name(), request.teamId()).map(facts -> "\n\n" + facts).orElse("");
         // The auto-configured builder applies the tool limits and error policy; ChatClient.create would skip them.
-        ChatResponse answer = fromProvider(() -> chatClients.getObject().build().prompt()
-                .advisors(new ModelCallLog("agent", agent.name()))
-                .system(system)
-                .user(request.message())
-                .tools(agent.tools().toArray())
-                .toolContext(toolContext)
-                .call()
-                .chatResponse());
+        ChatResponse answer = fromProvider(() -> {
+            var prompt = chatClients.getObject().build().prompt()
+                    .advisors(new ModelCallLog("agent", agent.name()))
+                    .system(system)
+                    .user(request.message())
+                    .tools(agent.tools().toArray())
+                    .toolContext(toolContext);
+            if (!reasoningModel.isEmpty()) {
+                var options = OpenAiChatOptions.builder().model(reasoningModel);
+                if (!reasoningEffort.isEmpty()) {
+                    options.reasoningEffort(reasoningEffort);
+                }
+                prompt.options(options);
+            }
+            return prompt.call().chatResponse();
+        });
         return data.toResponse(conversationId, agent.name(), text(answer));
     }
 

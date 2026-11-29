@@ -31,8 +31,11 @@ public record ModelCallLog(String step, String agent) implements CallAdvisor {
                     : response.chatResponse().getMetadata().getUsage();
             // A provider that reports nothing leaves zeros, which would look like a real measurement.
             boolean reported = usage != null && usage.getTotalTokens() != null && usage.getTotalTokens() > 0;
-            log.info("AI call step={} agent={} promptTokens={} completionTokens={} elapsedMs={} failed={}", step,
-                    agent, reported ? usage.getPromptTokens() : "n/a",
+            String model = response == null || response.chatResponse() == null ? null
+                    : response.chatResponse().getMetadata().getModel();
+            log.info("AI call step={} agent={} model={} promptTokens={} completionTokens={} elapsedMs={} failed={}",
+                    step, agent, model == null || model.isBlank() ? "n/a" : model,
+                    reported ? usage.getPromptTokens() : "n/a",
                     reported ? usage.getCompletionTokens() : "n/a", (System.nanoTime() - start) / 1_000_000,
                     response == null);
         }
