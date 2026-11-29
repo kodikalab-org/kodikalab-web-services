@@ -27,7 +27,7 @@ class AgentControllerTests {
 
     @Test
     void returnsTheAgentResponseAndTrimsTheMessage() throws Exception {
-        when(service.chat(any())).thenReturn(new AgentResponse("c-1", "insights", "Hola", null, null, null, null));
+        when(service.chat(any())).thenReturn(new AgentResponse("c-1", "insights", "Hola", null, null, null, null, null, null));
 
         send("{\"message\":\"  hola  \",\"teamId\":7}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.agent").value("insights"))

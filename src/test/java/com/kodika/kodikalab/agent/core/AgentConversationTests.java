@@ -1,5 +1,7 @@
 package com.kodika.kodikalab.agent.core;
 
+import com.kodika.kodikalab.agent.app.context.UserContextBuilder;
+import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
 import com.kodika.kodikalab.agent.core.conversation.ChatRequest;
 import com.kodika.kodikalab.agent.core.routing.RoutingWorkflow;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
@@ -64,7 +66,8 @@ class AgentConversationTests {
                 new AgentDefinition("teams", "Search training groups", Set.of(Role.PRACTICANTE), false, List.of()),
                 new AgentDefinition(AgentService.CONVERSATION_AGENT, "Conversation", both, false, List.of()));
         service = new AgentService(currentUser, new RoutingWorkflow(), agents, models, clients,
-                new AgentRateLimiter(Clock.systemUTC()));
+                new AgentRateLimiter(Clock.systemUTC()), new NavigationWorkflow(),
+                new UserContextBuilder(null, null));
     }
 
     @ParameterizedTest
@@ -97,10 +100,26 @@ class AgentConversationTests {
 
         assertThat(chat("¿Qué debería practicar?").agent()).isEqualTo("general");
         var prompt = conversationPrompt();
-        assertThat(prompt.getSystemMessage().getText()).contains("su rol no puede usar");
+        assertThat(prompt.getSystemMessage().getText()).contains("La persona es practicante");
         var options = (ToolCallingChatOptions) prompt.getOptions();
         // Spring AI leaves the list unset when no tool is offered.
         assertThat(options.getToolCallbacks()).isNullOrEmpty();
+    }
+
+    @Test
+    void theRouterOnlyListsTheAgentsOfTheUsersRole() {
+        modelAnswers("{\"agent\":\"general\"}", "Hola");
+
+        chat("Hola");
+
+        assertThat(sentPrompts().getFirst().getSystemMessage().getText())
+                .contains("- teams:", "- general:").doesNotContain("insights", "Team performance");
+    }
+
+    private List<Prompt> sentPrompts() {
+        var prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, times(2)).call(prompts.capture());
+        return prompts.getAllValues();
     }
 
     private com.kodika.kodikalab.agent.app.dto.AgentResponse chat(String message) {

@@ -1,0 +1,56 @@
+package com.kodika.kodikalab.agent;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+import com.kodika.kodikalab.agent.app.AgentCatalog;
+import com.kodika.kodikalab.agent.app.context.UserContextBuilder;
+import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
+import com.kodika.kodikalab.agent.app.tools.InsightTools;
+import com.kodika.kodikalab.agent.app.tools.PracticeTools;
+import com.kodika.kodikalab.agent.core.AgentDefinition;
+import com.kodika.kodikalab.agent.core.AgentRateLimiter;
+import com.kodika.kodikalab.agent.core.AgentService;
+import com.kodika.kodikalab.agent.core.routing.RoutingWorkflow;
+import com.kodika.kodikalab.analytics.TeamTopicReportService;
+import com.kodika.kodikalab.analytics.TopicProgressService;
+import com.kodika.kodikalab.problems.codeforces.CodeforcesProblemCatalog;
+import com.kodika.kodikalab.profiles.CurrentUserResolver;
+import com.kodika.kodikalab.profiles.practitioner.PractitionerProfileService;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesClient;
+import com.kodika.kodikalab.recommendations.PracticeRecommendationService;
+import com.kodika.kodikalab.recommendations.PractitionerTrainingService;
+import com.kodika.kodikalab.recommendations.ProblemRecommendationService;
+import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+
+/** The agent beans can be built by Spring without a database; the services they call are mocks. */
+class AgentWiringTests {
+
+    @Test
+    void springBuildsTheOrchestratorWithEveryAgent() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            for (Class<?> service : List.of(CurrentUserResolver.class, StudyGroupService.class,
+                    TeamTopicReportService.class, TopicProgressService.class, ProblemRecommendationService.class,
+                    PractitionerProfileService.class, CodeforcesProblemCatalog.class, CodeforcesClient.class)) {
+                register(context, service);
+            }
+            context.register(AgentCatalog.class, InsightTools.class, PracticeTools.class, AgentService.class,
+                    RoutingWorkflow.class, NavigationWorkflow.class, UserContextBuilder.class,
+                    AgentRateLimiter.class, PractitionerTrainingService.class, PracticeRecommendationService.class);
+
+            context.refresh();
+
+            assertThat(context.getBean(AgentService.class)).isNotNull();
+            assertThat(context.getBeansOfType(AgentDefinition.class).values()).extracting(AgentDefinition::name)
+                    .containsExactlyInAnyOrder("insights", "teams", "actions", "info", "general", "practice",
+                            "navigation");
+        }
+    }
+
+    private static <T> void register(AnnotationConfigApplicationContext context, Class<T> type) {
+        context.registerBean(type, () -> mock(type));
+    }
+}

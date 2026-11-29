@@ -19,7 +19,6 @@ import com.kodika.kodikalab.problems.problem.dto.ProblemSummary;
 import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesProblem;
 import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesUnavailableException;
 import com.kodika.kodikalab.recommendations.ProblemRecommendation.Source;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -42,6 +41,8 @@ import org.springframework.stereotype.Service;
 public class ProblemRecommendationService {
     static final int MAX_TOPICS = 5;
     static final int PER_TOPIC = 3;
+    /** Entre cuántos problemas, como máximo, se puede elegir. */
+    static final int MAX_CANDIDATES = MAX_TOPICS * PER_TOPIC;
     /** Cuánto por encima de la dificultad típica del equipo se sigue considerando compatible. */
     static final int STRETCH = 300;
     private static final int PAGE_SIZE = 100;
@@ -69,7 +70,7 @@ public class ProblemRecommendationService {
 
     public RecommendationResult recommend(Integer teamId, RecommendationCriteria criteria) {
         TeamTopicReportResponse report = reportService.getReport(teamId);
-        validate(criteria);
+        validate(criteria.minDifficulty(), criteria.maxDifficulty());
         List<String> notices = new ArrayList<>();
         List<TopicPerformance> topics = priorities(report, criteria.topic(), notices);
         if (topics.isEmpty()) {
@@ -81,18 +82,22 @@ public class ProblemRecommendationService {
         Codeforces codeforces = new Codeforces();
         Set<String> proposed = new HashSet<>();
         List<ProblemRecommendation> result = new ArrayList<>();
+        List<ProblemRecommendation> candidates = new ArrayList<>();
+        // Fewer topics leave room for more alternatives per topic.
+        int perTopic = Math.max(PER_TOPIC, MAX_CANDIDATES / topics.size());
         List<String> withoutOptions = new ArrayList<>();
         for (TopicPerformance topic : topics) {
-            List<ProblemRecommendation> options = new ArrayList<>(fromCatalog(topic, range, assigned, proposed));
+            List<ProblemRecommendation> options = new ArrayList<>(
+                    fromCatalog(topic, range, assigned, proposed, perTopic));
+            // The catalog comes first: Codeforces is consulted only when it cannot cover the default picks.
             if (options.size() < PER_TOPIC) {
-                options.addAll(codeforces.options(topic, range, PER_TOPIC - options.size(), proposed));
+                options.addAll(codeforces.options(topic, range, perTopic - options.size(), proposed));
             }
             if (options.isEmpty()) {
                 withoutOptions.add(topic.topicName());
             }
-            options.sort(Comparator.comparing((ProblemRecommendation p) -> rating(p.difficulty()),
-                    Comparator.nullsLast(Comparator.naturalOrder())));
-            result.addAll(options);
+            result.addAll(byDifficulty(options.subList(0, Math.min(PER_TOPIC, options.size()))));
+            candidates.addAll(byDifficulty(options));
         }
         if (codeforces.failed) {
             notices.add("No se pudo consultar Codeforces; solo se muestran opciones del catálogo");
@@ -101,12 +106,15 @@ public class ProblemRecommendationService {
             notices.add("No hay problemas adecuados sin asignar para: " + String.join(", ", withoutOptions)
                     + range.describe());
         }
-        return new RecommendationResult(report, result, range.min(), range.max(), notices);
+        return new RecommendationResult(report, result, range.min(), range.max(), notices, candidates);
     }
 
-    private static void validate(RecommendationCriteria criteria) {
-        Integer min = criteria.minDifficulty();
-        Integer max = criteria.maxDifficulty();
+    private static List<ProblemRecommendation> byDifficulty(List<ProblemRecommendation> options) {
+        return options.stream().sorted(Comparator.comparing((ProblemRecommendation p) -> rating(p.difficulty()),
+                Comparator.nullsLast(Comparator.naturalOrder()))).toList();
+    }
+
+    static void validate(Integer min, Integer max) {
         if ((min != null && (min < 0 || min > MAX_RATING)) || (max != null && (max < 0 || max > MAX_RATING))
                 || (min != null && max != null && min > max)) {
             throw new BadRequestException("El rango de dificultad no es válido");
@@ -119,7 +127,9 @@ public class ProblemRecommendationService {
             return report.topics().stream().filter(TopicPerformance::lowestCoverage).limit(MAX_TOPICS).toList();
         }
         List<TopicPerformance> named = report.topics().stream()
-                .filter(topic -> fold(topic.topicName()).equals(fold(wanted))).limit(1).toList();
+                .filter(topic -> CodeforcesTopicTags.fold(topic.topicName())
+                        .equals(CodeforcesTopicTags.fold(wanted)))
+                .limit(1).toList();
         if (named.isEmpty()) {
             notices.add("El equipo no tiene actividad en el tema \"" + wanted.strip() + "\". Temas disponibles: "
                     + report.topics().stream().map(TopicPerformance::topicName).collect(Collectors.joining(", ")));
@@ -148,7 +158,7 @@ public class ProblemRecommendationService {
     }
 
     private List<ProblemRecommendation> fromCatalog(TopicPerformance topic, Range range, Set<Integer> assigned,
-                                                    Set<String> proposed) {
+                                                    Set<String> proposed, int limit) {
         List<ProblemResponse> candidates = new ArrayList<>();
         ProblemPageResponse page;
         int number = 0;
@@ -162,7 +172,7 @@ public class ProblemRecommendationService {
                 .sorted(Comparator.comparing((ProblemResponse p) -> rating(p.difficultyRating()),
                         Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(ProblemResponse::title))
                 .filter(problem -> proposed.add(problem.url()))
-                .limit(PER_TOPIC)
+                .limit(limit)
                 .map(problem -> new ProblemRecommendation(problem.id(), problem.title(), problem.url(),
                         topic.topicName(), problem.difficultyRating(), Source.CATALOG,
                         reason(topic, rating(problem.difficultyRating()), range)))
@@ -187,11 +197,6 @@ public class ProblemRecommendationService {
         }
     }
 
-    private static String fold(String value) {
-        return Normalizer.normalize(value.strip(), Normalizer.Form.NFD).replaceAll("\\p{M}", "")
-                .toLowerCase(Locale.ROOT);
-    }
-
     /** Codeforces is only consulted when needed, at most once per request, and its failure is not fatal. */
     private final class Codeforces {
         private List<CodeforcesProblem> problems;
@@ -200,7 +205,7 @@ public class ProblemRecommendationService {
         private List<ProblemRecommendation> options(TopicPerformance topic, Range range, int limit,
                                                     Set<String> proposed) {
             List<CodeforcesProblem> candidates = load(codeforcesCatalog::problems).stream()
-                    .filter(problem -> problem.tags().stream().anyMatch(tag -> fold(tag).equals(fold(topic.topicName()))))
+                    .filter(problem -> CodeforcesTopicTags.matches(topic.topicName(), problem.tags()))
                     .filter(problem -> range.accepts(problem.rating()))
                     .sorted(Comparator.comparing(CodeforcesProblem::rating,
                             Comparator.nullsLast(Comparator.naturalOrder())))
@@ -213,9 +218,9 @@ public class ProblemRecommendationService {
                     candidates.stream().map(CodeforcesProblem::code).toList());
             return candidates.stream()
                     .filter(problem -> !registered.containsKey(problem.code().toUpperCase(Locale.ROOT)))
-                    .filter(problem -> proposed.add(url(problem)))
+                    .filter(problem -> proposed.add(problem.url()))
                     .limit(limit)
-                    .map(problem -> new ProblemRecommendation(null, problem.name(), url(problem), topic.topicName(),
+                    .map(problem -> new ProblemRecommendation(null, problem.name(), problem.url(), topic.topicName(),
                             problem.rating() == null ? null : problem.rating().toString(), Source.CODEFORCES,
                             reason(topic, problem.rating(), range)
                                     + " Aún no está en el catálogo: impórtalo antes de asignarlo."))
@@ -233,13 +238,9 @@ public class ProblemRecommendationService {
             }
             return problems;
         }
-
-        private String url(CodeforcesProblem problem) {
-            return "https://codeforces.com/problemset/problem/" + problem.contestId() + "/" + problem.index();
-        }
     }
 
-    private record Range(Integer min, Integer max) {
+    record Range(Integer min, Integer max) {
         /** Without a range everything fits; with one, an unrated problem cannot be called compatible. */
         boolean accepts(Integer rating) {
             if (min == null && max == null) {

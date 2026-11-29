@@ -9,6 +9,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.kodika.kodikalab.agent.app.context.UserContextBuilder;
+import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
 import com.kodika.kodikalab.agent.core.conversation.ChatRequest;
 import com.kodika.kodikalab.agent.core.routing.RoutingWorkflow;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
@@ -20,6 +22,7 @@ import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +55,7 @@ class AgentServiceTests {
             new AgentDefinition("insights", "Team performance and recommendations", Set.of(Role.COACH), false,
                     List.of(new SampleTools())),
             new AgentDefinition("teams", "Search groups", Set.of(Role.PRACTICANTE), false, List.of()));
+    private final UserContextBuilder userContext = mock(UserContextBuilder.class);
     private AgentService service;
 
     @BeforeEach
@@ -65,8 +69,9 @@ class AgentServiceTests {
         @SuppressWarnings("unchecked")
         ObjectProvider<ChatClient.Builder> clients = mock(ObjectProvider.class);
         when(clients.getObject()).thenAnswer(invocation -> ChatClient.builder(model));
+        when(userContext.build(any(), any(), any())).thenReturn(Optional.empty());
         service = new AgentService(currentUser, new RoutingWorkflow(), agents, models, clients,
-                new AgentRateLimiter(Clock.systemUTC()));
+                new AgentRateLimiter(Clock.systemUTC()), new NavigationWorkflow(), userContext);
     }
 
     @Test
@@ -82,6 +87,20 @@ class AgentServiceTests {
         verify(model, times(2)).call(prompts.capture());
         assertThat(prompts.getAllValues().getLast().getSystemMessage().getText()).contains("KodikaLab")
                 .contains("Hay un equipo abierto");
+    }
+
+    @Test
+    void theUserContextReachesOnlyTheSpecializedAgentsPrompt() {
+        when(userContext.build(user, "insights", 7)).thenReturn(Optional.of("## Contexto de la persona\n- dato"));
+        modelAnswers("{\"agent\":\"insights\"}", "Listo");
+
+        service.chat(request("¿Qué practicamos?"));
+
+        var prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, times(2)).call(prompts.capture());
+        assertThat(prompts.getAllValues().getFirst().getContents()).doesNotContain("Contexto de la persona");
+        assertThat(prompts.getAllValues().getLast().getSystemMessage().getText())
+                .contains("## Contexto de la persona\n- dato");
     }
 
     @Test
@@ -103,12 +122,12 @@ class AgentServiceTests {
     }
 
     @Test
-    void theRoleIsCheckedByCodeBeforeTheAgentRuns() {
+    void anAgentOfAnotherRoleIsNotOfferedAndCannotRun() {
         modelAnswers("{\"agent\":\"teams\"}");
 
         var response = service.chat(request("busco un grupo"));
 
-        assertThat(response.message()).contains("no está disponible para tu rol");
+        assertThat(response.agent()).isEqualTo("none");
         verify(model, times(1)).call(any(Prompt.class));
     }
 

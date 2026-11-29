@@ -1,6 +1,7 @@
 package com.kodika.kodikalab.agent.app;
 
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
+import com.kodika.kodikalab.agent.app.tools.PracticeTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
 import com.kodika.kodikalab.agent.core.AgentService;
 import com.kodika.kodikalab.users.Role;
@@ -10,7 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Los agentes de KodikaLab: cuatro especializados y uno de conversación. El router lee sus descripciones. Para activar uno, su responsable le agrega tools (el
+ * Los agentes de KodikaLab: especializados, uno de navegación y uno de conversación. El router lee sus descripciones. Para activar uno, su responsable le agrega tools (el
  * agente {@code info} necesitará además que el orquestador active el RAG). Sin tools, el agente de conversación
  * explica que aún no está disponible.
  */
@@ -44,6 +45,22 @@ public class AgentCatalog {
         return new AgentDefinition("info",
                 "Preguntas sobre las políticas de KodikaLab y cómo usar la plataforma.",
                 Set.of(Role.COACH, Role.PRACTICANTE), true, List.of());
+    }
+
+    @Bean
+    public AgentDefinition practiceAgent(PracticeTools tools) {
+        return new AgentDefinition("practice",
+                "Práctica personal del practicante: recomendarle problemas para practicar, reforzar sus temas o "
+                        + "prepararse para un concurso, por tema o dificultad.",
+                Set.of(Role.PRACTICANTE), false, List.of(tools));
+    }
+
+    @Bean
+    public AgentDefinition navigationAgent() {
+        return new AgentDefinition(AgentService.NAVIGATION_AGENT,
+                "Moverse por la aplicación: ir, llevar o abrir una página o sección (inicio, grupos, ranking, perfil, "
+                        + "concursos, último gráfico y similares). Solo navega: no consulta datos ni cambia nada.",
+                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of());
     }
 
     @Bean

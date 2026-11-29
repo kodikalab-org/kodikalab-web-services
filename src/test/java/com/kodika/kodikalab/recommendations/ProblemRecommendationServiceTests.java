@@ -208,6 +208,53 @@ class ProblemRecommendationServiceTests {
         verifyNoInteractions(assignments, resolutions, problems, codeforces);
     }
 
+    @Test
+    void aSpanishTopicNameGetsCodeforcesBackupThroughItsTag() {
+        weakTopics(topic(1, "Programación dinámica", 4, 1, true), topic(3, "Grafos", 4, 1, true));
+        when(codeforces.problems()).thenReturn(List.of(
+                cf(1, "A", "Knapsack", 1100, "dp"), cf(2, "B", "Paths", 1200, "graphs")));
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        assertThat(result.problems()).extracting(ProblemRecommendation::topic, ProblemRecommendation::title)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Programación dinámica", "Knapsack"),
+                        org.assertj.core.groups.Tuple.tuple("Grafos", "Paths"));
+    }
+
+    @Test
+    void oneTopicOffersUpToFifteenCandidatesAndKeepsThreeAsDefaultPicks() {
+        List<ProblemResponse> many = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            many.add(local(100 + i, "P" + (100 + i), String.valueOf(1000 + i)));
+        }
+        bank.put(1, many);
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        assertThat(result.candidates()).hasSize(15);
+        assertThat(result.problems()).extracting(ProblemRecommendation::title).containsExactly("P100", "P101", "P102");
+        assertThat(result.candidates()).containsAll(result.problems());
+        verifyNoInteractions(codeforces);
+    }
+
+    @Test
+    void severalTopicsShareTheFifteenCandidates() {
+        weakTopics(java.util.stream.IntStream.rangeClosed(1, 6)
+                .mapToObj(id -> topic(id, "topic" + id, 4, 1, true)).toArray(TopicPerformance[]::new));
+        for (int topicId = 1; topicId <= 6; topicId++) {
+            List<ProblemResponse> many = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                int id = topicId * 100 + i;
+                many.add(local(id, "P" + id, "1100"));
+            }
+            bank.put(topicId, many);
+        }
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        assertThat(result.candidates()).hasSize(15).isEqualTo(result.problems());
+    }
+
     private void weakTopics(TopicPerformance... topics) {
         when(reports.getReport(7)).thenReturn(
                 new TeamTopicReportResponse(7, "m", "c", "e", 3, 0, List.of(topics)));

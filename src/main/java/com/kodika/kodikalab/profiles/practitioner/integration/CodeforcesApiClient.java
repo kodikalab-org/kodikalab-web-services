@@ -83,12 +83,22 @@ public class CodeforcesApiClient implements CodeforcesClient, CodeforcesProblemC
     }
 
     @Override
+    public List<CodeforcesSubmission> findHistory(String handle, int count) {
+        // Thousands of submissions weigh several MB: they get the same margin as the problemset.
+        return readSubmissions("/user.status?handle=" + encode(handle) + "&from=1&count=" + count, catalogTimeout);
+    }
+
+    @Override
     public List<CodeforcesSubmission> findRecentSubmissions(String handle, int count) {
         return readSubmissions("/user.status?handle=" + encode(handle) + "&from=1&count=" + count);
     }
 
     private List<CodeforcesSubmission> readSubmissions(String path) {
-        JsonNode submissions = request(path);
+        return readSubmissions(path, timeout);
+    }
+
+    private List<CodeforcesSubmission> readSubmissions(String path, Duration requestTimeout) {
+        JsonNode submissions = request(path, requestTimeout);
         List<CodeforcesSubmission> result = new ArrayList<>();
         for (JsonNode submission : submissions) {
             JsonNode problem = submission.path("problem");
@@ -168,7 +178,11 @@ public class CodeforcesApiClient implements CodeforcesClient, CodeforcesProblemC
     }
 
     private JsonNode request(String path) {
-        JsonNode result = fetchResult(path, timeout, comment -> comment.contains("user with handle")
+        return request(path, timeout);
+    }
+
+    private JsonNode request(String path, Duration requestTimeout) {
+        JsonNode result = fetchResult(path, requestTimeout, comment -> comment.contains("user with handle")
                 && comment.contains("not found"));
         if (result == null) {
             throw new NotFoundException("El usuario de Codeforces no existe");
