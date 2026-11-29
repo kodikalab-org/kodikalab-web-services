@@ -70,7 +70,7 @@ datos**.
 
 | Campo | Tipo | Contenido |
 |---|---|---|
-| `agent` | texto | `teams`, `insights`, `actions`, `info`, o `none` si ninguno corresponde |
+| `agent` | texto | `teams`, `insights`, `actions`, `info` o `general` (conversación) |
 | `teams` | lista | `groupId`, `name`, `expectedLevel`, `sessionSchedule`, `differences` (vacía = coincidencia exacta) |
 | `problems` | lista | `problemId`, `title`, `url`, `topic`, `difficulty`, `reason`, `source` (`CATALOG` o `CODEFORCES`) |
 | `chart` | objeto | `title`, `unit`, `labels`, `values` (un valor por etiqueta) |
@@ -89,8 +89,9 @@ El frontend **no calcula cifras**: dibuja lo que recibe.
 | `429` | Se superó el límite de uso |
 | `503` | El proveedor de IA no responde o la IA está desactivada |
 
-Una consulta que el rol no permite **no** es un error HTTP: responde `200` con un `message` que lo explica. Un agente
-sin tools responde `200` indicando que la función todavía no está disponible.
+Una consulta que el rol no permite **no** es un error HTTP. Cuando ningún agente corresponde, el rol no permite el
+elegido o este no tiene tools, responde el agente `general` con `200`: conversa, y avisa si la función no está
+disponible. `general` no tiene tools: no consulta datos de la plataforma ni ejecuta acciones.
 
 **Memoria (pendiente, F2.3):** cada mensaje se atiende por separado. `conversationId` se genera o se devuelve tal
 cual, y el `404` de conversación ajena todavía no existe. Si el agente pregunta de qué equipo se trata, hay que
@@ -172,6 +173,7 @@ respuestas en streaming), debe propagar el contexto de seguridad.
 | `AgentResponse`, `ResponseData`, `TeamMatchInfo`, `ProblemInfo`, `ChartData`, `ActionInfo` | Creados |
 | `ToolOutcome`, `InsightTools` (`getWeakTopics`, `recommendProblems`) | Funcionando |
 | `POST /agent/chat`, router, catálogo, protecciones | Funcionando |
+| Agente de conversación `general` | Funcionando |
 | Agentes `teams`, `actions`, `info`; resumen de US-17 | Declarados o pendientes |
 | Memoria y conversaciones, confirmaciones, RAG, voz, traducción de mensajes | Pendientes |
 

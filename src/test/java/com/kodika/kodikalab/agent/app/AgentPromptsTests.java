@@ -26,12 +26,12 @@ class AgentPromptsTests {
     void theCatalogAgentsAreTheOnesCoveredHere() {
         var catalog = new AgentCatalog();
         assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.teamsAgent().name(),
-                catalog.actionsAgent().name(), catalog.infoAgent().name()))
-                .containsExactly("insights", "teams", "actions", "info");
+                catalog.actionsAgent().name(), catalog.infoAgent().name(), catalog.generalAgent().name()))
+                .containsExactly("insights", "teams", "actions", "info", "general");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"insights", "teams", "actions", "info"})
+    @ValueSource(strings = {"insights", "teams", "actions", "info", "general"})
     void everyAgentStatesItsSpecialtyHowItWorksAndItsLimits(String agent) throws IOException {
         assertThat(prompt(agent)).contains("## Especialidad", "## Cómo trabajar", "## Límites");
     }
@@ -46,7 +46,7 @@ class AgentPromptsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"teams", "actions", "info"})
+    @ValueSource(strings = {"teams", "actions", "info", "general"})
     void agentsWithoutToolsDoNotNameAny(String agent) throws IOException {
         assertThat(TOOL_NAME.matcher(prompt(agent)).find()).isFalse();
     }

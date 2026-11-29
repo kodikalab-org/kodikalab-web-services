@@ -39,6 +39,8 @@ import org.springframework.stereotype.Service;
 public class AgentService {
     private static final Logger log = LoggerFactory.getLogger(AgentService.class);
     private static final String NONE = "none";
+    /** Agent without tools that converses about whatever no other agent can take. */
+    public static final String CONVERSATION_AGENT = "general";
     private static final String NO_ANSWER = "No pude redactar una respuesta. Intenta reformular tu pregunta.";
 
     private final CurrentUserResolver currentUserResolver;
@@ -74,6 +76,21 @@ public class AgentService {
         ResponseData data = new ResponseData();
 
         AgentDefinition agent = fromProvider(() -> routing.route(model, request.message(), agents).orElse(null));
+        AgentDefinition conversation = agents.stream()
+                .filter(candidate -> candidate.name().equals(CONVERSATION_AGENT)
+                        && candidate.isAllowedFor(user.getRole()))
+                .findFirst().orElse(null);
+        // It has no tools, so falling back to it can neither read platform data nor run anything.
+        if (conversation != null && (agent == null || agent == conversation || !agent.isAllowedFor(user.getRole())
+                || agent.tools().isEmpty())) {
+            String system = conversationPrompt(agent == conversation ? null : agent, user);
+            ChatResponse reply = fromProvider(() -> chatClients.getObject().build().prompt()
+                    .system(system)
+                    .user(request.message())
+                    .call()
+                    .chatResponse());
+            return data.toResponse(conversationId, CONVERSATION_AGENT, text(reply));
+        }
         if (agent == null) {
             return data.toResponse(conversationId, NONE, "No puedo ayudarte con eso. Puedo ayudarte con tus equipos "
                     + "y con la práctica de programación competitiva.");
@@ -126,13 +143,31 @@ public class AgentService {
         }
     }
 
-    private static String systemPrompt(AgentDefinition agent, boolean teamOpen) {
-        String language = "en".equals(LocaleContextHolder.getLocale().getLanguage())
+    /** The conversational prompt stands alone: the shared rules are about answering from tools. */
+    private static String conversationPrompt(AgentDefinition wanted, User user) {
+        StringBuilder system = new StringBuilder(prompt(CONVERSATION_AGENT));
+        if (wanted != null && !wanted.isAllowedFor(user.getRole())) {
+            system.append("\n\nLo que pide corresponde a una función que su rol no puede usar (")
+                    .append(wanted.description())
+                    .append("). Dilo en una frase y ayuda con lo que sí puedas explicar.");
+        } else if (wanted != null) {
+            system.append("\n\nLa función \"").append(wanted.description())
+                    .append("\" todavía no está disponible para realizarse desde el chat. Dilo en una frase, no la "
+                            + "simules y ayuda con orientación sobre el tema.");
+        }
+        return system.append("\n\n").append(language()).toString();
+    }
+
+    private static String language() {
+        return "en".equals(LocaleContextHolder.getLocale().getLanguage())
                 ? "Always answer in English." : "Responde siempre en español latinoamericano.";
+    }
+
+    private static String systemPrompt(AgentDefinition agent, boolean teamOpen) {
         // The model cannot see the tool context, so it is told whether a team is already selected.
         String team = teamOpen ? "Hay un equipo abierto en la aplicación; las tools lo usan automáticamente."
                 : "No hay ningún equipo abierto en la aplicación.";
-        return prompt("common") + "\n\n" + prompt(agent.name()) + "\n\n" + team + "\n" + language;
+        return prompt("common") + "\n\n" + prompt(agent.name()) + "\n\n" + team + "\n" + language();
     }
 
     private static String prompt(String name) {

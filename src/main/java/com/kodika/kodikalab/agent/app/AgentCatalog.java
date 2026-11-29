@@ -2,6 +2,7 @@ package com.kodika.kodikalab.agent.app;
 
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
+import com.kodika.kodikalab.agent.core.AgentService;
 import com.kodika.kodikalab.users.Role;
 import java.util.List;
 import java.util.Set;
@@ -9,9 +10,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Los 4 agentes de KodikaLab. El router lee sus descripciones. Para activar uno, su responsable le agrega tools (el
- * agente {@code info} necesitará además que el orquestador active el RAG). Sin tools responde que aún no está
- * disponible.
+ * Los agentes de KodikaLab: cuatro especializados y uno de conversación. El router lee sus descripciones. Para activar uno, su responsable le agrega tools (el
+ * agente {@code info} necesitará además que el orquestador active el RAG). Sin tools, el agente de conversación
+ * explica que aún no está disponible.
  */
 @Configuration
 public class AgentCatalog {
@@ -43,5 +44,14 @@ public class AgentCatalog {
         return new AgentDefinition("info",
                 "Preguntas sobre las políticas de KodikaLab y cómo usar la plataforma.",
                 Set.of(Role.COACH, Role.PRACTICANTE), true, List.of());
+    }
+
+    @Bean
+    public AgentDefinition generalAgent() {
+        return new AgentDefinition(AgentService.CONVERSATION_AGENT,
+                "Conversación general: saludos, qué puede hacer el asistente, dudas de programación y de "
+                        + "programación competitiva (algoritmos, estructuras de datos, complejidad, cómo practicar) y "
+                        + "cualquier mensaje que no pida una función de los otros agentes.",
+                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of());
     }
 }

@@ -64,7 +64,9 @@ class AgentLiveTests {
         expected.put("Busco un grupo para entrenar los sábados, nivel intermedio", "teams");
         expected.put("Crea un grupo llamado Los Recursivos", "actions");
         expected.put("¿Cuál es la política de privacidad de KodikaLab?", "info");
-        expected.put("¿Quién ganó el último mundial de fútbol?", "none");
+        expected.put("¿Quién ganó el último mundial de fútbol?", "general");
+        expected.put("Hola, ¿qué puedes hacer?", "general");
+        expected.put("Explícame la programación dinámica con un ejemplo", "general");
 
         runner.run(context -> {
             List<AgentDefinition> agents = agents(mock(InsightTools.class));
