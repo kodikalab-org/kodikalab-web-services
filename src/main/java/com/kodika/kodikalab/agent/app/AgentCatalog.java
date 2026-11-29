@@ -1,7 +1,9 @@
 package com.kodika.kodikalab.agent.app;
 
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
+import com.kodika.kodikalab.agent.app.tools.PracticeTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
+import com.kodika.kodikalab.agent.core.AgentService;
 import com.kodika.kodikalab.users.Role;
 import java.util.List;
 import java.util.Set;
@@ -9,9 +11,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Los 4 agentes de KodikaLab. El router lee sus descripciones. Para activar uno, su responsable le agrega tools (el
- * agente {@code info} necesitará además que el orquestador active el RAG). Sin tools responde que aún no está
- * disponible.
+ * Los agentes de KodikaLab: especializados, uno de navegación y uno de conversación. El router lee sus descripciones. Para activar uno, su responsable le agrega tools (el
+ * agente {@code info} necesitará además que el orquestador active el RAG). Sin tools, el agente de conversación
+ * explica que aún no está disponible.
  */
 @Configuration
 public class AgentCatalog {
@@ -43,5 +45,31 @@ public class AgentCatalog {
         return new AgentDefinition("info",
                 "Preguntas sobre las políticas de KodikaLab y cómo usar la plataforma.",
                 Set.of(Role.COACH, Role.PRACTICANTE), true, List.of());
+    }
+
+    @Bean
+    public AgentDefinition practiceAgent(PracticeTools tools) {
+        return new AgentDefinition("practice",
+                "Práctica personal del practicante: recomendarle problemas para practicar, reforzar sus temas o "
+                        + "prepararse para un concurso, por tema o dificultad; y responder cómo va en Codeforces: su "
+                        + "perfil, rating, problemas resueltos, temas practicados, pendientes y qué mejorar.",
+                Set.of(Role.PRACTICANTE), false, List.of(tools));
+    }
+
+    @Bean
+    public AgentDefinition navigationAgent() {
+        return new AgentDefinition(AgentService.NAVIGATION_AGENT,
+                "Moverse por la aplicación: ir, llevar o abrir una página o sección (inicio, grupos, ranking, perfil, "
+                        + "concursos, último gráfico y similares). Solo navega: no consulta datos ni cambia nada.",
+                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of());
+    }
+
+    @Bean
+    public AgentDefinition generalAgent() {
+        return new AgentDefinition(AgentService.CONVERSATION_AGENT,
+                "Conversación general: saludos, qué puede hacer el asistente, dudas de programación y de "
+                        + "programación competitiva (algoritmos, estructuras de datos, complejidad, cómo practicar) y "
+                        + "cualquier mensaje que no pida una función de los otros agentes.",
+                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of());
     }
 }

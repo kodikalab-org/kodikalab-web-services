@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.kodika.kodikalab.agent.app.dto.ActionInfo;
 import com.kodika.kodikalab.agent.app.dto.AgentResponse;
+import com.kodika.kodikalab.agent.app.dto.NavigationInfo;
+import com.kodika.kodikalab.agent.app.dto.ProblemInfo;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
 import com.kodika.kodikalab.agent.app.dto.TeamMatchInfo;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
@@ -35,6 +37,19 @@ class AgentContractTests {
 
         assertThat(json).contains("\"teams\":[{").contains("\"groupId\":7").contains("\"differences\":[]")
                 .doesNotContain("\"problems\"").doesNotContain("\"chart\"").doesNotContain("\"action\"");
+    }
+
+    @Test
+    void navigationAndStagesUseTheContractNames() {
+        ResponseData data = new ResponseData();
+        data.setNavigation(new NavigationInfo("GROUPS", "Grupos"));
+        data.setNavigationOptions(List.of(new NavigationInfo("HOME", "Inicio")));
+        data.setProblems(List.of(new ProblemInfo(null, "t", "u", "Grafos", "1200", "r", "CODEFORCES", "WARMUP")));
+
+        String json = mapper.writeValueAsString(data.toResponse("c-1", "navigation", "Te llevo a Grupos."));
+
+        assertThat(json).contains("\"navigation\":{\"destination\":\"GROUPS\",\"label\":\"Grupos\"}",
+                "\"navigationOptions\":[{\"destination\":\"HOME\"", "\"stage\":\"WARMUP\"");
     }
 
     @Test

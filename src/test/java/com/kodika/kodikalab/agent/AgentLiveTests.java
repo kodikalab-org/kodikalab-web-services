@@ -8,6 +8,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.kodika.kodikalab.agent.app.AgentCatalog;
+import com.kodika.kodikalab.agent.app.context.UserContextBuilder;
+import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
+import com.kodika.kodikalab.agent.app.tools.PracticeTools;
+import com.kodika.kodikalab.recommendations.PractitionerTrainingService;
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
 import com.kodika.kodikalab.agent.core.AgentRateLimiter;
@@ -64,13 +68,20 @@ class AgentLiveTests {
         expected.put("Busco un grupo para entrenar los sábados, nivel intermedio", "teams");
         expected.put("Crea un grupo llamado Los Recursivos", "actions");
         expected.put("¿Cuál es la política de privacidad de KodikaLab?", "info");
-        expected.put("¿Quién ganó el último mundial de fútbol?", "none");
+        expected.put("¿Quién ganó el último mundial de fútbol?", "general");
+        expected.put("Hola, ¿qué puedes hacer?", "general");
+        expected.put("Explícame la programación dinámica con un ejemplo", "general");
+        expected.put("Muévete a la página de grupos", "navigation");
 
         runner.run(context -> {
-            List<AgentDefinition> agents = agents(mock(InsightTools.class));
+            List<AgentDefinition> all = agents(mock(InsightTools.class));
             var routing = new RoutingWorkflow();
             List<String> wrong = new ArrayList<>();
             expected.forEach((message, agent) -> {
+                // As in the application, the router only lists the agents of the role that would send the message.
+                Role role = "teams".equals(agent) ? Role.PRACTICANTE : Role.COACH;
+                List<AgentDefinition> agents = all.stream().filter(definition -> definition.isAllowedFor(role))
+                        .toList();
                 String chosen = routing.route(context.getBean(ChatModel.class), message, agents)
                         .map(AgentDefinition::name).orElse("none");
                 System.out.println("Route: " + chosen + " <- " + message);
@@ -103,7 +114,8 @@ class AgentLiveTests {
         runner.run(context -> {
             var service = new AgentService(currentUser, new RoutingWorkflow(), agents(tools),
                     context.getBeanProvider(ChatModel.class), context.getBeanProvider(ChatClient.Builder.class),
-                    new AgentRateLimiter());
+                    new AgentRateLimiter(), new NavigationWorkflow(),
+                    new UserContextBuilder(mock(PractitionerTrainingService.class), mock(StudyGroupService.class)));
 
             var response = service.chat(new ChatRequest("Recomiéndame problemas para que practique mi equipo", null, 7));
 
@@ -117,8 +129,20 @@ class AgentLiveTests {
         });
     }
 
+    @Test
+    void aPractitionerAskingToPracticeReachesThePracticeAgent() {
+        runner.run(context -> {
+            var agents = agents(mock(InsightTools.class)).stream()
+                    .filter(definition -> definition.isAllowedFor(Role.PRACTICANTE)).toList();
+            assertThat(new RoutingWorkflow().route(context.getBean(ChatModel.class),
+                    "Dame problemas de grafos para practicar antes del concurso", agents))
+                    .map(AgentDefinition::name).contains("practice");
+        });
+    }
+
     private static List<AgentDefinition> agents(InsightTools tools) {
         var catalog = new AgentCatalog();
-        return List.of(catalog.insightsAgent(tools), catalog.teamsAgent(), catalog.actionsAgent(), catalog.infoAgent());
+        return List.of(catalog.insightsAgent(tools), catalog.teamsAgent(), catalog.actionsAgent(), catalog.infoAgent(),
+                catalog.generalAgent(), catalog.practiceAgent(mock(PracticeTools.class)), catalog.navigationAgent());
     }
 }

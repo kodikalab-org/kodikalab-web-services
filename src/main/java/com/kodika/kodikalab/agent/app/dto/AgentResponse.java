@@ -9,5 +9,6 @@ import java.util.List;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AgentResponse(String conversationId, String agent, String message, List<TeamMatchInfo> teams,
-                            List<ProblemInfo> problems, ChartData chart, ActionInfo action) {
+                            List<ProblemInfo> problems, ChartData chart, ActionInfo action, NavigationInfo navigation,
+                            List<NavigationInfo> navigationOptions) {
 }

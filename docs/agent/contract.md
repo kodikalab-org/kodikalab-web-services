@@ -1,7 +1,8 @@
 # Contrato del agente de KodikaLab (F1.2)
 
-Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /agent/chat`** con el agente
-`insights` (temas débiles y recomendación de problemas); el estado de cada pieza está en la sección 7.
+Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /agent/chat`** con los agentes
+`insights` (temas débiles y recomendación para coaches), `practice` (práctica del practicante), `navigation` y
+`general`; el estado de cada pieza está en la sección 7.
 
 ## 1. Reglas generales
 
@@ -70,11 +71,16 @@ datos**.
 
 | Campo | Tipo | Contenido |
 |---|---|---|
-| `agent` | texto | `teams`, `insights`, `actions`, `info`, o `none` si ninguno corresponde |
+| `agent` | texto | `teams`, `insights`, `practice`, `navigation`, `actions`, `info` o `general` (conversación) |
 | `teams` | lista | `groupId`, `name`, `expectedLevel`, `sessionSchedule`, `differences` (vacía = coincidencia exacta) |
-| `problems` | lista | `problemId`, `title`, `url`, `topic`, `difficulty`, `reason`, `source` (`CATALOG` o `CODEFORCES`) |
+| `problems` | lista | `problemId`, `title`, `url`, `topic`, `difficulty`, `reason`, `source` (`CATALOG` o `CODEFORCES`) y `stage` (`WARMUP`, `LEVEL` o `CHALLENGE`; **se omite** fuera de un plan de concurso) |
 | `chart` | objeto | `title`, `unit`, `labels`, `values` (un valor por etiqueta) |
 | `action` | objeto | `actionId`, `type`, `summary`, `expiresAt` (ISO 8601 con zona) |
+| `navigation` | objeto | `destination` (clave) y `label`: el frontend debe ir a ese destino |
+| `navigationOptions` | lista | Mismos campos que `navigation`: opciones cuando no queda claro adónde ir |
+
+El `message` de `general` puede usar un Markdown mínimo: párrafos, listas, `**negrita**`, código en línea y bloques de
+código. No envía HTML, pero el frontend igual debe tratarlo como texto no confiable.
 
 El frontend **no calcula cifras**: dibuja lo que recibe.
 
@@ -89,23 +95,126 @@ El frontend **no calcula cifras**: dibuja lo que recibe.
 | `429` | Se superó el límite de uso |
 | `503` | El proveedor de IA no responde o la IA está desactivada |
 
-Una consulta que el rol no permite **no** es un error HTTP: responde `200` con un `message` que lo explica. Un agente
-sin tools responde `200` indicando que la función todavía no está disponible.
+**Enrutamiento por rol:** el router solo recibe los agentes permitidos para el rol del usuario; además, el código y
+cada tool vuelven a comprobar el rol. Una consulta propia de otro rol **no** es un error HTTP. Cuando ningún agente
+corresponde o el elegido no tiene tools, responde el agente `general` con `200`: conversa, sabe el rol de la persona y
+avisa si la función no está disponible. `general` no tiene tools: no consulta datos de la plataforma ni ejecuta
+acciones.
+
+**Contexto del usuario:** el backend agrega al prompt de `insights` y `practice` un resumen corto del usuario
+autenticado. Practicante: nivel, rating, objetivo y temas por reforzar, cuando existen. Coach: nivel esperado e
+integrantes activos del equipo abierto. Nunca incluye nombres, correos, códigos ni usuarios de Codeforces. Si no se
+puede armar, el chat sigue sin él.
+
+**Medición:** por cada llamada al modelo se registra el paso (`router`, `agent`, `conversation` o `navigation`), el
+agente, los tokens de entrada y salida si el proveedor los informa, el tiempo y si falló. Nunca el texto.
 
 **Memoria (pendiente, F2.3):** cada mensaje se atiende por separado. `conversationId` se genera o se devuelve tal
 cual, y el `404` de conversación ajena todavía no existe. Si el agente pregunta de qué equipo se trata, hay que
 repetir la solicitud completa con su nombre.
 
-### Recomendación de problemas (US-16)
+### Recomendación de problemas para un coach (US-16)
 
-- **Temas:** los de menor cobertura (hasta 5, con 3 propuestas cada uno), o el tema que pida el coach.
+- **Temas:** los de menor cobertura (hasta 5), o el tema que pida el coach.
 - **Dificultad:** el rango pedido; si no, desde la mediana de lo que el equipo resolvió hasta 300 puntos más; sin
   historial con dificultad, de menor a mayor.
-- **Fuente:** primero el catálogo, sin problemas ya asignados al equipo. Si faltan opciones, Codeforces. Un problema
-  de Codeforces llega sin `problemId`: hay que importarlo (`POST /problems/codeforces/import`) antes de asignarlo.
-- **Limitación:** Codeforces clasifica con etiquetas en inglés (`graphs`, `dp`). Un tema del catálogo con otro nombre
-  (por ejemplo, «Grafos») no recibe respaldo de Codeforces.
+- **Fuente:** primero el catálogo, sin problemas ya asignados al equipo. Si no alcanza para 3 por tema, Codeforces. Un
+  problema de Codeforces llega sin `problemId`: hay que importarlo (`POST /problems/codeforces/import`) antes de
+  asignarlo.
+- **Resueltos por el equipo:** se consulta en Codeforces el historial (hasta 5000 envíos) de cada integrante activo. Un
+  problema que ya resolvió la mitad o más de los integrantes revisados se descarta; si lo resolvieron menos, su motivo
+  dice cuántos, sin nombres ni usuarios. Los historiales se guardan 1 hora en memoria (se pierde al reiniciar). Pasados
+  20 segundos no se empiezan consultas nuevas y, tras 2 fallos seguidos de Codeforces, se deja de consultar. Si no se
+  revisó a todos, un aviso lo dice; la siguiente petición continúa con los pendientes.
+- **Variedad:** el rango se parte en tramos y se toma un problema al azar de cada uno, así los candidatos y las
+  propuestas por defecto no son siempre los más fáciles. Sin dificultad máxima, se reparte entre los más fáciles (hasta
+  el triple de lo necesario).
+- **Selección:** Java arma hasta unos 15 candidatos (repartidos entre los temas, al menos 3 por tema). `recommendProblems`
+  los entrega al modelo con una clave (`C1`, `C2`…), tema, dificultad, título y fuente, sin enlaces; el modelo elige con
+  `selectProblems` (claves y una razón breve). Java rechaza las claves que no son candidatas. Las tarjetas y sus datos
+  salen de Java; la razón del modelo (máximo 200 caracteres) se agrega después de la de Java. Si el modelo no elige o
+  ninguna clave es válida, se muestran las propuestas por defecto (hasta 3 por tema).
+- **Temas en Codeforces:** sus etiquetas están en inglés; una tabla en el backend relaciona los nombres en español
+  (por ejemplo, «Grafos» → `graphs`, «Programación dinámica» → `dp`) ignorando mayúsculas y tildes. Un nombre fuera de
+  la tabla solo coincide si es igual a la etiqueta.
+- **Asignación:** el chat no asigna. El coach marca las tarjetas y usa «Asignar seleccionados» en la aplicación.
 - Sin datos suficientes, sin opciones o sin acceso, no se propone nada y el mensaje explica la condición.
+
+### Perfil de Codeforces bajo demanda (agente `practice`)
+
+El perfil no se agrega a cada mensaje: el modelo lo pide con la tool `getCodeforcesProfile`, sin parámetros, cuando el
+practicante pregunta cómo va, por su perfil o qué mejorar. Java calcula el resumen con sus últimos 5000 envíos: rating
+actual (si falla, el guardado en el perfil, marcado como posiblemente desactualizado), resueltos, porcentaje de envíos
+aceptados, resueltos en 30 días, temas con más y menos resueltos y hasta 5 problemas intentados sin resolver. El usuario
+de Codeforces nunca se envía al modelo; el resumen sí llega al proveedor del modelo. La respuesta trae un `chart` de
+resueltos por dificultad. Un resumen completo se reutiliza 15 minutos en memoria. Sin usuario o sin respuesta de
+Codeforces no se inventan datos y se explica el motivo.
+
+### Práctica del practicante (US-16, agente `practice`)
+
+La tool `recommendPractice` solo recibe lo conversado: `goal` (`PRACTICE` por defecto o `CONTEST`), `topic`,
+`minDifficulty` y `maxDifficulty`.
+
+- **Fuente:** el problemset de Codeforces en caché, filtrado en Java. Las tarjetas llegan con `source: "CODEFORCES"` y
+  sin `problemId`.
+- **Selección:** igual que para el coach. Java arma hasta 15 candidatos; `recommendPractice` los entrega con una clave y
+  el modelo elige con `selectProblems` (claves y razón breve). Se rechazan las claves que no son candidatas. Si el modelo
+  no elige o ninguna clave es válida, quedan las propuestas por defecto de Java. En `CONTEST` hay hasta 5 candidatos por
+  etapa y se muestran como máximo 2; la etapa la fija Java, y una etapa que el modelo no elige conserva las de Java.
+- **Resueltos:** se excluyen los aceptados según los envíos de Codeforces del propio usuario (una consulta de hasta los
+  5000 más recientes, con el usuario guardado en su perfil y el tiempo de espera del problemset). Si se alcanza ese
+  límite, un aviso y los motivos dicen que solo se revisaron esos envíos.
+- **Temas:** el pedido; si no, los temas por reforzar de sus equipos (el abierto, o hasta 3 activos). Si estos no dan
+  resultados, se proponen otros temas y se avisa. Por defecto, sin temas se muestran hasta
+  6 propuestas y con temas hasta 3 por tema.
+- **Referencia:** el rating del perfil; si no hay, la mediana de lo resuelto cuando hay al menos 5 problemas con rating;
+  si tampoco, el nivel declarado (`PRINCIPIANTE` 900, `INTERMEDIO` 1200, `AVANZADO` 1600), con un aviso.
+- **Variedad:** igual que para el coach. Sin ninguna referencia ni rango, quedan los más fáciles.
+- **`PRACTICE`:** el rango pedido; si no, según el objetivo del perfil respecto a la referencia, con un aviso cuando
+  cambia el rango: «Mejorar mi nivel» o sin objetivo, de 0 a +300; «Clasificar a competencias», +100 a +400;
+  «Prepararme para entrevistas», −100 a +200; «Aprender por diversión», −200 a +200. Sin referencia, de menor a mayor.
+- **`CONTEST`:** `WARMUP` (referencia −200 a −100), `LEVEL` (referencia a +100) y `CHALLENGE` (+200 a +300), hasta 2 por
+  etapa en el plan final. Con rango pedido, las etapas empiezan en su mínimo (o terminan en su máximo si solo hay máximo) y ningún
+  problema sale del rango. Sin referencia ni rango, se pide un rango. Una etapa sin problemas se informa, no se rellena.
+- **Faltantes:** sin usuario de Codeforces, con menos de 5 resueltos, si no se puede leer el historial o si Codeforces
+  no responde, el resultado lo avisa y usa solo lo disponible. Sin problemset (y sin copia en caché) no se propone nada.
+
+### Navegación (US-21, agente `navigation`)
+
+El modelo devuelve solo una clave (salida estructurada, sin tools). Java la valida contra la lista del rol y escribe un
+mensaje fijo en español. El backend no envía rutas: las conoce el frontend.
+
+| Caso | Respuesta |
+|---|---|
+| Destino del rol | `navigation` y «Te llevo a {label}.» |
+| Destino del otro rol | Sin `navigation` ni opciones; «La sección {label} no está disponible para tu rol.» |
+| Desconocido, ambiguo o ilegible | Sin `navigation`; `navigationOptions` con las páginas del rol y «Elige una opción: ¿a qué sección quieres ir?» |
+
+| Clave | `label` | Rol | Ruta coach / practicante |
+|---|---|---|---|
+| `HOME` | Inicio | Ambos | `/coach/inicio` / `/inicio` |
+| `GROUPS` | Grupos | Ambos | `/grupos` |
+| `RANKING` | Ranking | Ambos | `/coach/ranking` / `/ranking` |
+| `PROFILE` | Perfil | Ambos | `/coach/perfil` / `/perfil` |
+| `ASSIGNED_PROBLEMS` | Problemas asignados | Ambos | `/coach/problemas-asignados` / `/practicante/problemas-asignados` |
+| `CONTESTS` | Concursos | Ambos | `/coach/concursos` / `/concursos` |
+| `LAST_CHART` | Último gráfico | Ambos | Solo el chat |
+| `CREATE_GROUP` | Crear grupo | Coach | `/coach/grupos/crear` |
+| `GROUP_REQUESTS` | Solicitudes de grupos | Coach | `/coach/grupos/solicitudes` |
+| `ASSIGN_PROBLEMS` | Asignar problemas | Coach | `/coach/asignar-problema` |
+| `PERFORMANCE` | Rendimiento | Coach | `/coach/rendimiento` |
+| `HOME_PENDING_REQUESTS` | Solicitudes pendientes | Coach | `/coach/inicio#problemas` |
+| `HOME_WEAK_TOPICS` | Temas por reforzar | Coach | `/coach/inicio#progreso` |
+| `HOME_MY_TEAMS` | Mis equipos | Coach | `/coach/inicio#grupos` |
+| `HOME_UPCOMING_CONTESTS` | Próximas competencias | Coach | `/coach/inicio#competencias` |
+| `PROGRESS` | Progreso | Practicante | `/progreso` |
+| `RESOURCES` | Recursos | Practicante | `/recursos` |
+| `HOME_RECOMMENDED` | Problemas recomendados | Practicante | `/inicio#problemas` |
+| `HOME_PROGRESS` | Mi progreso en Inicio | Practicante | `/inicio#progreso` |
+| `HOME_MY_GROUPS` | Mis grupos | Practicante | `/inicio#grupos` |
+
+Las opciones ante una duda son las páginas (no las secciones `HOME_*` ni `LAST_CHART`). Abrir un grupo o concurso por su
+nombre queda fuera de alcance.
 
 ### Protecciones
 
@@ -170,8 +279,12 @@ respuestas en streaming), debe propagar el contexto de seguridad.
 |---|---|
 | `AgentDefinition` (`agent/core`) | Creada |
 | `AgentResponse`, `ResponseData`, `TeamMatchInfo`, `ProblemInfo`, `ChartData`, `ActionInfo` | Creados |
-| `ToolOutcome`, `InsightTools` (`getWeakTopics`, `recommendProblems`) | Funcionando |
+| `ToolOutcome`, `InsightTools` (`getWeakTopics`, `recommendProblems`, `selectProblems`) | Funcionando |
+| `PracticeTools` (`recommendPractice`, `selectProblems`), agente `practice` | Funcionando |
+| `NavigationWorkflow`, agente `navigation` | Funcionando |
+| `UserContextBuilder` y registro de tokens y tiempos (`ModelCallLog`) | Funcionando |
 | `POST /agent/chat`, router, catálogo, protecciones | Funcionando |
+| Agente de conversación `general` | Funcionando |
 | Agentes `teams`, `actions`, `info`; resumen de US-17 | Declarados o pendientes |
 | Memoria y conversaciones, confirmaciones, RAG, voz, traducción de mensajes | Pendientes |
 
@@ -187,3 +300,9 @@ de modelo, hay que repetir la prueba real:
 ```bash
 ./mvnw test -Dtest=InsightToolsLiveTests -Dai.smoke=ai-groq
 ```
+
+Con `ai-groq` se usan dos modelos. `GROQ_CHAT_MODEL` (por defecto `openai/gpt-oss-20b`) atiende el router, la
+navegación y la conversación. `GROQ_REASONING_MODEL` (por defecto `openai/gpt-oss-120b`, con
+`GROQ_REASONING_EFFORT=low`) atiende los agentes con tools; si queda vacío, usan el primero. Ante un `429`, el cliente
+espera lo que indique el proveedor y reintenta esa llamada hasta 3 veces sin repetir las tools. El log `AI call` muestra
+el modelo y los tokens de cada ronda.

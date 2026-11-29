@@ -67,7 +67,8 @@ public class InsightTools {
 
     @Tool(name = "recommendProblems", description = "Recommends practice problems for one of the coach's teams, for "
             + "its weakest topics or for a topic the coach names. Use it when the coach asks what problems to solve "
-            + "or assign. The application shows the problems and why they were chosen, so do not list or invent them.")
+            + "or assign. It returns candidates to choose from with selectProblems. The application shows the problems "
+            + "and why they were chosen, so do not list or invent them.")
     public ToolOutcome recommendProblems(
             @ToolParam(required = false, description = "Team name exactly as the user wrote it. Omit it when the "
                     + "user did not name a team.") String teamName,
@@ -83,17 +84,29 @@ public class InsightTools {
                 ResponseData.from(context)));
     }
 
+    @Tool(name = "selectProblems", description = "Chooses which of the candidates returned by recommendProblems the "
+            + "coach sees. Call it once, after recommendProblems, using only the candidate keys it returned.")
+    public ToolOutcome selectProblems(
+            @ToolParam(description = "The chosen candidates, each with its key.") List<ProblemSelection> selections,
+            ToolContext context) {
+        if (!isActiveCoach(currentUserResolver.currentUser())) {
+            return ToolOutcome.of(Status.DENIED, "Solo un coach activo puede elegir problemas");
+        }
+        return CandidateSelection.select(ResponseData.from(context), selections);
+    }
+
     private ToolOutcome recommendation(RecommendationResult result, ResponseData data) {
         if (result.problems().isEmpty()) {
             return new ToolOutcome(Status.INSUFFICIENT_DATA, "No hay problemas que recomendar con sustento",
                     result.notices());
         }
         chart(result.report(), data);
-        data.setProblems(result.problems().stream().map(InsightTools::card).toList());
-        List<String> details = new ArrayList<>(result.problems().stream().map(ProblemRecommendation::topic)
-                .distinct().toList());
+        List<String> details = new ArrayList<>(CandidateSelection.offer(data,
+                result.problems().stream().map(InsightTools::card).toList(),
+                result.candidates().stream().map(InsightTools::card).toList()));
         details.addAll(result.notices());
-        return new ToolOutcome(Status.OK, "Propuestas de problemas preparadas para los temas del detalle", details);
+        return new ToolOutcome(Status.OK, "Candidatos listos en el detalle (clave | tema | dificultad | título | "
+                + "fuente): elige entre ellos", details);
     }
 
     private static ProblemInfo card(ProblemRecommendation problem) {
@@ -101,10 +114,14 @@ public class InsightTools {
                 problem.difficulty(), problem.reason(), problem.source().name());
     }
 
+    private static boolean isActiveCoach(User user) {
+        return user.getStatus() == UserStatus.ACTIVO && user.getRole() == Role.COACH;
+    }
+
     /** Checks the role, finds which team is meant and turns the expected failures into outcomes. */
     private ToolOutcome onTeam(String teamName, ToolContext context, Function<Integer, ToolOutcome> action) {
         User user = currentUserResolver.currentUser();
-        if (user.getStatus() != UserStatus.ACTIVO || user.getRole() != Role.COACH) {
+        if (!isActiveCoach(user)) {
             return ToolOutcome.of(Status.DENIED, "Solo un coach activo puede consultar el reporte de temas");
         }
         Integer teamId;

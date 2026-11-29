@@ -49,6 +49,11 @@ class CodeforcesApiClientTests {
             receivedAt.add(System.nanoTime());
             requests.incrementAndGet();
             lastQuery.set(exchange.getRequestURI().getRawQuery());
+            try {
+                Thread.sleep(delayMs.get());
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
             byte[] response = body.get().getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status.get(), response.length == 0 ? -1 : response.length);
             if (response.length > 0) exchange.getResponseBody().write(response);
@@ -62,6 +67,20 @@ class CodeforcesApiClientTests {
     @AfterEach
     void tearDown() {
         server.stop(0);
+    }
+
+    @Test
+    void aLargeBoundedHistoryGetsTheLongerTimeout() {
+        delayMs.set((int) TIMEOUT_MS * 3);
+        body.set("""
+                {"status":"OK","result":[]}
+                """);
+
+        assertThat(client.findHistory("tourist", 5000)).isEmpty();
+        assertThat(lastQuery.get()).isEqualTo("handle=tourist&from=1&count=5000");
+        // Other submission requests keep the short timeout.
+        assertThatThrownBy(() -> client.findRecentSubmissions("tourist", 10))
+                .isInstanceOf(CodeforcesUnavailableException.class);
     }
 
     @Test

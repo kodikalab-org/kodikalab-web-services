@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.kodika.kodikalab.agent.app.context.UserContextBuilder;
+import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
 import com.kodika.kodikalab.agent.core.conversation.ChatRequest;
 import com.kodika.kodikalab.agent.core.routing.RoutingWorkflow;
 import com.kodika.kodikalab.common.exception.ServiceUnavailableException;
@@ -100,7 +102,8 @@ class AgentToolGuardTests {
         when(models.getIfAvailable()).thenReturn(model);
         var agent = new AgentDefinition("insights", "Team performance", Set.of(Role.COACH), false, List.of(tools));
         return new AgentService(currentUser, new RoutingWorkflow(), List.of(agent), models,
-                context.getBeanProvider(ChatClient.Builder.class), new AgentRateLimiter(Clock.systemUTC()));
+                context.getBeanProvider(ChatClient.Builder.class), new AgentRateLimiter(Clock.systemUTC()), new NavigationWorkflow(),
+                new UserContextBuilder(null, null));
     }
 
     private void modelAlwaysAsksForTheTool() {

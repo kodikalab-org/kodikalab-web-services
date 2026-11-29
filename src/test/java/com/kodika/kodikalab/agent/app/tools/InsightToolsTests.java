@@ -158,8 +158,9 @@ class InsightToolsTests {
 
         String result = call(recommend, "{\"topic\":\"Grafos\",\"minDifficulty\":1000,\"maxDifficulty\":1200}", 7);
 
-        assertThat(result).contains("\"status\":\"OK\"").contains("Grafos").doesNotContain("Shortest path")
-                .doesNotContain("1100");
+        // The model gets the candidate keys it may choose from, but never the links.
+        assertThat(result).contains("\"status\":\"OK\"").contains("C1 | Grafos | 1100 | Shortest path")
+                .doesNotContain("https://example.test/p");
         AgentResponse response = data.toResponse("c-1", "insights", "text");
         assertThat(response.problems()).singleElement().satisfies(problem -> {
             assertThat(problem.title()).isEqualTo("Shortest path");
@@ -167,6 +168,87 @@ class InsightToolsTests {
             assertThat(problem.source()).isEqualTo("CODEFORCES");
         });
         assertThat(response.chart()).isNotNull();
+    }
+
+    @Test
+    void theSelectionSchemaOnlyTakesCandidateKeysAndReasons() {
+        assertThat(callback("selectProblems").getToolDefinition().inputSchema())
+                .contains("selections", "key", "reason")
+                .doesNotContain("teamId").doesNotContain("userId").doesNotContain("problemId").doesNotContain("url");
+    }
+
+    @Test
+    void withoutASelectionJavaDefaultPicksReachTheScreen() {
+        offerThreeCandidates();
+
+        call(recommend, "{}", 7);
+
+        assertThat(data.toResponse("c-1", "insights", "text").problems()).extracting(p -> p.title())
+                .containsExactly("One", "Two");
+    }
+
+    @Test
+    void theModelChoosesAmongTheCandidatesAndTheCardsKeepJavasData() {
+        offerThreeCandidates();
+        call(recommend, "{}", 7);
+
+        String result = call(callback("selectProblems"),
+                "{\"selections\":[{\"key\":\"c3\",\"reason\":\"Refuerza BFS\"}]}", 7);
+
+        assertThat(result).contains("\"status\":\"OK\"");
+        assertThat(data.toResponse("c-1", "insights", "text").problems()).singleElement().satisfies(problem -> {
+            assertThat(problem.title()).isEqualTo("Three");
+            assertThat(problem.problemId()).isEqualTo(3);
+            assertThat(problem.difficulty()).isEqualTo("1300");
+            assertThat(problem.reason()).isEqualTo("motivo 3 Refuerza BFS");
+        });
+    }
+
+    @Test
+    void keysThatAreNotCandidatesAreRejected() {
+        offerThreeCandidates();
+        call(recommend, "{}", 7);
+
+        String result = call(callback("selectProblems"),
+                "{\"selections\":[{\"key\":\"C9\",\"reason\":\"x\"},{\"key\":\"C2\"}]}", 7);
+
+        assertThat(result).contains("C9");
+        assertThat(data.toResponse("c-1", "insights", "text").problems()).extracting(p -> p.title())
+                .containsExactly("Two");
+    }
+
+    @Test
+    void aSelectionWithoutAnyValidKeyKeepsTheDefaultPicks() {
+        offerThreeCandidates();
+        call(recommend, "{}", 7);
+
+        String result = call(callback("selectProblems"), "{\"selections\":[{\"key\":\"C9\"}]}", 7);
+
+        assertThat(result).contains("DENIED").contains("C9");
+        assertThat(data.toResponse("c-1", "insights", "text").problems()).extracting(p -> p.title())
+                .containsExactly("One", "Two");
+    }
+
+    @Test
+    void aSelectionBeforeAnyRecommendationAddsNoCards() {
+        String result = call(callback("selectProblems"), "{\"selections\":[{\"key\":\"C1\"}]}", 7);
+
+        assertThat(result).contains("DENIED");
+        assertThat(data.toResponse("c-1", "insights", "text").problems()).isNull();
+    }
+
+    private void offerThreeCandidates() {
+        var one = candidate(1, "One");
+        var two = candidate(2, "Two");
+        var three = candidate(3, "Three");
+        when(recommendations.recommend(7, RecommendationCriteria.NONE)).thenReturn(new RecommendationResult(
+                report(topic(1, "Grafos", 4, 1, "25.00", true)), List.of(one, two), 1000, 1300, List.of(),
+                List.of(one, two, three)));
+    }
+
+    private static ProblemRecommendation candidate(int id, String title) {
+        return new ProblemRecommendation(id, title, "https://example.test/" + id, "Grafos", "1" + id + "00",
+                ProblemRecommendation.Source.CATALOG, "motivo " + id);
     }
 
     @Test

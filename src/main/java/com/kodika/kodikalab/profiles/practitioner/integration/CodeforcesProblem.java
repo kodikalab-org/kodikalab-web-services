@@ -8,6 +8,11 @@ public record CodeforcesProblem(int contestId, String index, String name, Intege
         tags = List.copyOf(tags);
     }
 
+    /** Página del problema en Codeforces. */
+    public String url() {
+        return "https://codeforces.com/problemset/problem/" + contestId + "/" + index;
+    }
+
     /** Código corto del problema, p. ej. {@code 1850A}. */
     public String code() {
         return contestId + index;

@@ -16,6 +16,11 @@ public interface CodeforcesClient {
         throw new CodeforcesUnavailableException();
     }
 
+    /** A long bounded history, to know what someone already solved. */
+    default List<CodeforcesSubmission> findHistory(String handle, int count) {
+        return findRecentSubmissions(handle, count);
+    }
+
     /** Only the newest submissions, enough to verify a solution without downloading the whole history. */
     default List<CodeforcesSubmission> findRecentSubmissions(String handle, int count) {
         return findSubmissions(handle);
