@@ -42,7 +42,8 @@ class AgentWiringTests {
                     RoutingWorkflow.class, NavigationWorkflow.class, UserContextBuilder.class,
                     AgentRateLimiter.class, PractitionerTrainingService.class, PracticeRecommendationService.class,
                     com.kodika.kodikalab.recommendations.CandidateSampler.class,
-                    com.kodika.kodikalab.recommendations.TeamSolvedService.class);
+                    com.kodika.kodikalab.recommendations.TeamSolvedService.class,
+                    com.kodika.kodikalab.recommendations.CodeforcesProfileSummaryService.class);
 
             context.refresh();
 

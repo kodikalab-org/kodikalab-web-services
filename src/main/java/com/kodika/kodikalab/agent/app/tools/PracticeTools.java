@@ -1,5 +1,6 @@
 package com.kodika.kodikalab.agent.app.tools;
 
+import com.kodika.kodikalab.agent.app.dto.ChartData;
 import com.kodika.kodikalab.agent.app.dto.ProblemInfo;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
 import com.kodika.kodikalab.agent.app.tools.ToolOutcome.Status;
@@ -7,6 +8,7 @@ import com.kodika.kodikalab.common.exception.BadRequestException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
+import com.kodika.kodikalab.recommendations.CodeforcesProfileSummaryService;
 import com.kodika.kodikalab.recommendations.PracticeRecommendationService;
 import com.kodika.kodikalab.recommendations.PracticeRecommendationService.Criteria;
 import com.kodika.kodikalab.recommendations.PracticeRecommendationService.Goal;
@@ -16,6 +18,7 @@ import com.kodika.kodikalab.recommendations.ProblemRecommendation;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.ai.chat.model.ToolContext;
@@ -29,9 +32,39 @@ public class PracticeTools {
     private final CurrentUserResolver currentUserResolver;
     private final PracticeRecommendationService recommendationService;
 
-    public PracticeTools(CurrentUserResolver currentUserResolver, PracticeRecommendationService recommendationService) {
+    private final CodeforcesProfileSummaryService profileSummaryService;
+
+    public PracticeTools(CurrentUserResolver currentUserResolver, PracticeRecommendationService recommendationService,
+                         CodeforcesProfileSummaryService profileSummaryService) {
         this.currentUserResolver = currentUserResolver;
         this.recommendationService = recommendationService;
+        this.profileSummaryService = profileSummaryService;
+    }
+
+    @Tool(name = "getCodeforcesProfile", description = "Reads a summary of the Codeforces profile of the "
+            + "practitioner who is asking: current rating, solved problems, acceptance, recent activity, most and "
+            + "least practiced topics, and problems attempted without solving. Use it only when the user asks how "
+            + "they are doing, about their Codeforces profile, history, strengths or what to improve. The "
+            + "application already shows a chart of solved problems by difficulty.")
+    public ToolOutcome getCodeforcesProfile(ToolContext context) {
+        User user = currentUserResolver.currentUser();
+        if (!isActivePractitioner(user)) {
+            return ToolOutcome.of(Status.DENIED, "Solo un practicante activo puede consultar su perfil de Codeforces");
+        }
+        var summary = profileSummaryService.summary(user);
+        if (summary.facts().isEmpty()) {
+            return new ToolOutcome(Status.INSUFFICIENT_DATA, "No hay un resumen de Codeforces que mostrar",
+                    summary.notices());
+        }
+        var buckets = summary.solvedByDifficulty();
+        if (!buckets.isEmpty()) {
+            ResponseData.from(context).setChart(new ChartData("Resueltos por dificultad", " resueltos",
+                    buckets.stream().map(CodeforcesProfileSummaryService.Bucket::label).toList(),
+                    buckets.stream().map(bucket -> BigDecimal.valueOf(bucket.solved())).toList()));
+        }
+        List<String> details = new ArrayList<>(summary.facts());
+        details.addAll(summary.notices());
+        return new ToolOutcome(Status.OK, "Resumen de Codeforces en el detalle", details);
     }
 
     @Tool(name = "recommendPractice", description = "Recommends Codeforces problems for the practitioner who is "

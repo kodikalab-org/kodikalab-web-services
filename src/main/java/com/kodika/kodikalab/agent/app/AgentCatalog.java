@@ -51,7 +51,8 @@ public class AgentCatalog {
     public AgentDefinition practiceAgent(PracticeTools tools) {
         return new AgentDefinition("practice",
                 "Práctica personal del practicante: recomendarle problemas para practicar, reforzar sus temas o "
-                        + "prepararse para un concurso, por tema o dificultad.",
+                        + "prepararse para un concurso, por tema o dificultad; y responder cómo va en Codeforces: su "
+                        + "perfil, rating, problemas resueltos, temas practicados, pendientes y qué mejorar.",
                 Set.of(Role.PRACTICANTE), false, List.of(tools));
     }
 

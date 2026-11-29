@@ -42,9 +42,11 @@ class PracticeToolsTests {
     private final PractitionerTrainingService training = mock(PractitionerTrainingService.class);
     private final CodeforcesProblemCatalog catalog = mock(CodeforcesProblemCatalog.class);
     private final CodeforcesClient codeforces = mock(CodeforcesClient.class);
+    private final com.kodika.kodikalab.recommendations.CodeforcesProfileSummaryService summaries =
+            mock(com.kodika.kodikalab.recommendations.CodeforcesProfileSummaryService.class);
     private final ToolCallback[] callbacks = ToolCallbacks.from(new PracticeTools(currentUser,
             new PracticeRecommendationService(training, catalog, codeforces,
-                    com.kodika.kodikalab.recommendations.CandidateSampler.first())));
+                    com.kodika.kodikalab.recommendations.CandidateSampler.first()), summaries));
     private final ToolCallback practice = callback("recommendPractice");
     private final ResponseData data = new ResponseData();
     private final User user = mock(User.class);
@@ -341,6 +343,50 @@ class PracticeToolsTests {
         assertThat(call("{\"topic\":\"Grafos\",\"minDifficulty\":900,\"maxDifficulty\":1000}"))
                 .doesNotContain("objetivo");
         assertThat(problems()).extracting(ProblemInfo::title).containsExactly("Too easy");
+    }
+
+    @Test
+    void theProfileToolTakesNoParametersSoTheModelCannotAskForSomeoneElse() {
+        assertThat(callback("getCodeforcesProfile").getToolDefinition().inputSchema())
+                .doesNotContain("handle").doesNotContain("userId").doesNotContain("context");
+    }
+
+    @Test
+    void theProfileSummaryReachesTheModelAndShowsAChart() {
+        when(summaries.summary(user)).thenReturn(new com.kodika.kodikalab.recommendations
+                .CodeforcesProfileSummaryService.Summary(List.of("Problemas resueltos: 4"),
+                List.of(new com.kodika.kodikalab.recommendations.CodeforcesProfileSummaryService.Bucket("Hasta 999", 4)),
+                List.of("Aviso de prueba")));
+
+        String result = profileSummary();
+
+        assertThat(result).contains("\"status\":\"OK\"", "Problemas resueltos: 4", "Aviso de prueba");
+        var chart = data.toResponse("c-1", "practice", "text").chart();
+        assertThat(chart.labels()).containsExactly("Hasta 999");
+        assertThat(chart.values()).containsExactly(java.math.BigDecimal.valueOf(4));
+        assertThat(chart.unit()).isEqualTo(" resueltos");
+    }
+
+    @Test
+    void withoutAReadableProfileThereIsNoChartAndTheReasonIsGiven() {
+        when(summaries.summary(user)).thenReturn(new com.kodika.kodikalab.recommendations
+                .CodeforcesProfileSummaryService.Summary(List.of(), List.of(), List.of("No se pudo consultar")));
+
+        assertThat(profileSummary()).contains("INSUFFICIENT_DATA", "No se pudo consultar");
+        assertThat(data.toResponse("c-1", "practice", "text").chart()).isNull();
+    }
+
+    @Test
+    void aCoachCannotReadAPractitionerProfileSummary() {
+        when(user.getRole()).thenReturn(Role.COACH);
+
+        assertThat(profileSummary()).contains("DENIED");
+        verifyNoInteractions(summaries);
+    }
+
+    private String profileSummary() {
+        return callback("getCodeforcesProfile").call("{}",
+                new ToolContext(Map.of(ResponseData.CONTEXT_KEY, data)));
     }
 
     private void goal(String goal) {

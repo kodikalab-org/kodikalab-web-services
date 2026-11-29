@@ -140,6 +140,16 @@ repetir la solicitud completa con su nombre.
 - **Asignación:** el chat no asigna. El coach marca las tarjetas y usa «Asignar seleccionados» en la aplicación.
 - Sin datos suficientes, sin opciones o sin acceso, no se propone nada y el mensaje explica la condición.
 
+### Perfil de Codeforces bajo demanda (agente `practice`)
+
+El perfil no se agrega a cada mensaje: el modelo lo pide con la tool `getCodeforcesProfile`, sin parámetros, cuando el
+practicante pregunta cómo va, por su perfil o qué mejorar. Java calcula el resumen con sus últimos 5000 envíos: rating
+actual (si falla, el guardado en el perfil, marcado como posiblemente desactualizado), resueltos, porcentaje de envíos
+aceptados, resueltos en 30 días, temas con más y menos resueltos y hasta 5 problemas intentados sin resolver. El usuario
+de Codeforces nunca se envía al modelo; el resumen sí llega al proveedor del modelo. La respuesta trae un `chart` de
+resueltos por dificultad. Un resumen completo se reutiliza 15 minutos en memoria. Sin usuario o sin respuesta de
+Codeforces no se inventan datos y se explica el motivo.
+
 ### Práctica del practicante (US-16, agente `practice`)
 
 La tool `recommendPractice` solo recibe lo conversado: `goal` (`PRACTICE` por defecto o `CONTEST`), `topic`,
