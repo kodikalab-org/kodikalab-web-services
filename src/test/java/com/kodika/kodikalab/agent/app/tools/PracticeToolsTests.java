@@ -43,7 +43,8 @@ class PracticeToolsTests {
     private final CodeforcesProblemCatalog catalog = mock(CodeforcesProblemCatalog.class);
     private final CodeforcesClient codeforces = mock(CodeforcesClient.class);
     private final ToolCallback[] callbacks = ToolCallbacks.from(new PracticeTools(currentUser,
-            new PracticeRecommendationService(training, catalog, codeforces)));
+            new PracticeRecommendationService(training, catalog, codeforces,
+                    com.kodika.kodikalab.recommendations.CandidateSampler.first())));
     private final ToolCallback practice = callback("recommendPractice");
     private final ResponseData data = new ResponseData();
     private final User user = mock(User.class);
@@ -133,7 +134,7 @@ class PracticeToolsTests {
         call("{\"goal\":\"CONTEST\"}");
 
         assertThat(problems()).extracting(ProblemInfo::stage, ProblemInfo::difficulty)
-                .containsExactly(tuple("WARMUP", "1000"), tuple("WARMUP", "1000"), tuple("LEVEL", "1200"),
+                .containsExactly(tuple("WARMUP", "1000"), tuple("WARMUP", "1100"), tuple("LEVEL", "1200"),
                         tuple("LEVEL", "1300"), tuple("CHALLENGE", "1400"), tuple("CHALLENGE", "1500"));
     }
 
@@ -152,7 +153,7 @@ class PracticeToolsTests {
         String result = call("{\"topic\":\"Grafos\"}");
 
         assertThat(result).contains("usuario de Codeforces");
-        assertThat(problems()).extracting(ProblemInfo::title).containsExactly("Too easy", "Solved graph", "Graph easy");
+        assertThat(problems()).extracting(ProblemInfo::title).containsExactly("Solved graph", "Graph easy", "Graph hard");
         assertThat(problems().getFirst().reason()).doesNotContain("no aparece");
         verifyNoInteractions(codeforces);
     }
@@ -196,7 +197,7 @@ class PracticeToolsTests {
 
     @Test
     void aContestWithoutAnyReferenceAsksForARangeInsteadOfInventingARating() {
-        profile(null, null, List.of());
+        when(training.training(any(), any())).thenReturn(new Training(null, null, null, null, List.of()));
 
         assertThat(call("{\"goal\":\"CONTEST\"}")).contains("INSUFFICIENT_DATA", "dificultad");
         assertThat(problems()).isNull();
@@ -298,6 +299,53 @@ class PracticeToolsTests {
         assertThat(problems()).extracting(ProblemInfo::title).doesNotContain("Solved graph");
         assertThat(problems().getFirst().reason()).contains("5000 envíos más recientes")
                 .doesNotContain("no aparece entre tus problemas aceptados");
+    }
+
+    @Test
+    void withoutRatingOrHistoryTheDeclaredLevelSetsTheRangeAndSaysSo() {
+        profile(null, null, List.of());
+
+        String result = call("{\"topic\":\"Grafos\"}");
+
+        assertThat(result).contains("nivel declarado", "1200");
+        assertThat(problems()).extracting(ProblemInfo::difficulty).containsExactly("1200", "1200", "1500");
+    }
+
+    @Test
+    void realDataWinsOverTheDeclaredLevel() {
+        profile(1500, "tourist_x", List.of());
+
+        assertThat(call("{\"topic\":\"Grafos\"}")).doesNotContain("nivel declarado");
+        assertThat(problems()).extracting(ProblemInfo::title).containsExactly("Graph hard", "Too hard");
+    }
+
+    @Test
+    void theProfileGoalMovesThePracticeRange() {
+        goal("Clasificar a competencias");
+        assertThat(call("{\"topic\":\"Grafos\"}")).contains("Clasificar a competencias");
+        assertThat(problems()).extracting(ProblemInfo::title).containsExactly("Graph hard", "Too hard");
+
+        goal("Aprender por diversión");
+        call("{\"topic\":\"Grafos\"}");
+        assertThat(problems()).extracting(ProblemInfo::difficulty).containsExactly("1200");
+
+        goal("Mejorar mi nivel");
+        assertThat(call("{\"topic\":\"Grafos\"}")).doesNotContain("objetivo");
+        assertThat(problems()).extracting(ProblemInfo::title).containsExactly("Graph easy", "Graph hard");
+    }
+
+    @Test
+    void aRequestedRangeIgnoresTheGoal() {
+        goal("Clasificar a competencias");
+
+        assertThat(call("{\"topic\":\"Grafos\",\"minDifficulty\":900,\"maxDifficulty\":1000}"))
+                .doesNotContain("objetivo");
+        assertThat(problems()).extracting(ProblemInfo::title).containsExactly("Too easy");
+    }
+
+    private void goal(String goal) {
+        when(training.training(any(), any())).thenReturn(
+                new Training(PractitionerLevel.INTERMEDIO, 1200, goal, "tourist_x", List.of()));
     }
 
     private ToolCallback callback(String name) {

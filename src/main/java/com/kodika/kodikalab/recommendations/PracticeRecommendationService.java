@@ -2,6 +2,7 @@ package com.kodika.kodikalab.recommendations;
 
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.problems.codeforces.CodeforcesProblemCatalog;
+import com.kodika.kodikalab.profiles.practitioner.PractitionerLevel;
 import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesClient;
 import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesProblem;
 import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesSubmission;
@@ -61,6 +62,33 @@ public class PracticeRecommendationService {
         }
     }
 
+    /** Cómo mueve cada objetivo del perfil el rango de práctica respecto a la dificultad de referencia. */
+    private enum GoalWindow {
+        IMPROVE("Mejorar mi nivel", 0, ProblemRecommendationService.STRETCH),
+        COMPETE("Clasificar a competencias", 100, 400),
+        INTERVIEWS("Prepararme para entrevistas", -100, 200),
+        FUN("Aprender por diversión", -200, 200);
+
+        private final String goal;
+        private final int from;
+        private final int to;
+
+        GoalWindow(String goal, int from, int to) {
+            this.goal = goal;
+            this.from = from;
+            this.to = to;
+        }
+
+        static GoalWindow of(String goal) {
+            for (GoalWindow window : values()) {
+                if (window.goal.equals(goal)) {
+                    return window;
+                }
+            }
+            return IMPROVE;
+        }
+    }
+
     public record Criteria(Goal goal, String topic, Integer minDifficulty, Integer maxDifficulty) {
     }
 
@@ -80,12 +108,14 @@ public class PracticeRecommendationService {
     private final PractitionerTrainingService trainingService;
     private final CodeforcesProblemCatalog catalog;
     private final CodeforcesClient codeforces;
+    private final CandidateSampler sampler;
 
     public PracticeRecommendationService(PractitionerTrainingService trainingService, CodeforcesProblemCatalog catalog,
-                                         CodeforcesClient codeforces) {
+                                         CodeforcesClient codeforces, CandidateSampler sampler) {
         this.trainingService = trainingService;
         this.catalog = catalog;
         this.codeforces = codeforces;
+        this.sampler = sampler;
     }
 
     /** The caller must have checked that {@code user} is the authenticated, active practitioner. */
@@ -110,6 +140,12 @@ public class PracticeRecommendationService {
 
         boolean requestedRange = criteria.minDifficulty() != null || criteria.maxDifficulty() != null;
         Range requested = new Range(criteria.minDifficulty(), criteria.maxDifficulty());
+        // Real data wins: the declared level is only used without a rating or enough history.
+        if (reference == null && !requestedRange && training.level() != null) {
+            reference = referenceOf(training.level());
+            notices.add("No tengo tu rating ni historial suficiente: usé tu nivel declarado (" + training.level()
+                    + ") como referencia, dificultad " + reference);
+        }
         if (criteria.goal() == Goal.CONTEST) {
             // A requested range wins: the stages are placed inside it, starting at its lower bound when there is one.
             if (criteria.minDifficulty() != null) {
@@ -125,9 +161,15 @@ public class PracticeRecommendationService {
         } else if (!requestedRange && reference == null) {
             notices.add("No tengo tu rating ni historial suficiente: las propuestas van de menor a mayor dificultad");
         }
-        Range range = requestedRange || reference == null ? requested
-                : new Range(reference, reference + ProblemRecommendationService.STRETCH);
-        Search search = new Search(open, history.claim(), criteria.goal(), requested, range, reference);
+        Range range = requested;
+        if (!requestedRange && reference != null) {
+            GoalWindow window = GoalWindow.of(training.goal());
+            range = new Range(reference + window.from, reference + window.to);
+            if (criteria.goal() == Goal.PRACTICE && window != GoalWindow.IMPROVE) {
+                notices.add("Ajusté el rango de dificultad a tu objetivo: " + training.goal());
+            }
+        }
+        Search search = new Search(open, history.claim(), criteria.goal(), requested, range, reference, sampler);
 
         boolean named = criteria.topic() != null && !criteria.topic().isBlank();
         List<String> topics = named ? List.of(criteria.topic().strip()) : training.topicsToReinforce();
@@ -141,6 +183,14 @@ public class PracticeRecommendationService {
         }
         notices.addAll(topicNotices);
         return new Result(found.defaults(), found.candidates(), notices);
+    }
+
+    private static int referenceOf(PractitionerLevel level) {
+        return switch (level) {
+            case PRINCIPIANTE -> 900;
+            case INTERMEDIO -> 1200;
+            case AVANZADO -> 1600;
+        };
     }
 
     private History history(String handle, List<String> notices) {
@@ -213,7 +263,7 @@ public class PracticeRecommendationService {
 
     /** One filtering pass over the open problems, either for some topics or for any of them. */
     private record Search(List<CodeforcesProblem> open, String historyClaim, Goal goal, Range requested, Range range,
-                          Integer reference) {
+                          Integer reference, CandidateSampler sampler) {
 
         Found run(List<String> topics, boolean reinforcing, List<String> notices) {
             return goal == Goal.CONTEST ? stages(topics, reinforcing, notices)
@@ -224,11 +274,11 @@ public class PracticeRecommendationService {
             List<Suggestion> defaults = new ArrayList<>();
             List<Suggestion> candidates = new ArrayList<>();
             if (topics.isEmpty()) {
-                open.stream().filter(problem -> range.accepts(problem.rating()))
-                        .limit(ProblemRecommendationService.MAX_CANDIDATES)
+                varied(open.stream().filter(problem -> range.accepts(problem.rating())).toList(), range,
+                        ProblemRecommendationService.MAX_CANDIDATES)
                         .forEach(problem -> candidates.add(
                                 suggestion(problem, anyTopic(problem), range, null, false)));
-                defaults.addAll(first(candidates, WITHOUT_TOPIC));
+                defaults.addAll(sampler.spread(candidates, WITHOUT_TOPIC));
                 if (candidates.isEmpty()) {
                     notices.add("No hay problemas sin resolver" + range.describe());
                 }
@@ -240,17 +290,19 @@ public class PracticeRecommendationService {
             // Fewer topics leave room for more alternatives per topic.
             int perTopic = Math.max(PER_TOPIC, ProblemRecommendationService.MAX_CANDIDATES / wanted.size());
             for (String topic : wanted) {
-                List<Suggestion> found = open.stream()
+                List<CodeforcesProblem> matches = open.stream()
                         .filter(problem -> range.accepts(problem.rating())
-                                && CodeforcesTopicTags.matches(topic, problem.tags()))
+                                && CodeforcesTopicTags.matches(topic, problem.tags())
+                                && !proposed.contains(problem.code()))
+                        .toList();
+                List<Suggestion> found = varied(matches, range, perTopic).stream()
                         .filter(problem -> proposed.add(problem.code()))
-                        .limit(perTopic)
                         .map(problem -> suggestion(problem, topic, range, null, reinforcing))
                         .toList();
                 if (found.isEmpty()) {
                     empty.add(topic);
                 }
-                defaults.addAll(first(found, PER_TOPIC));
+                defaults.addAll(sampler.spread(found, PER_TOPIC));
                 candidates.addAll(found);
             }
             if (!empty.isEmpty()) {
@@ -266,17 +318,19 @@ public class PracticeRecommendationService {
             List<String> empty = new ArrayList<>();
             for (Stage stage : Stage.values()) {
                 Range window = new Range(reference + stage.from, reference + stage.to);
-                List<Suggestion> found = open.stream()
+                List<CodeforcesProblem> matches = open.stream()
                         .filter(problem -> window.accepts(problem.rating()) && requested.accepts(problem.rating()))
                         .filter(problem -> topics.isEmpty() || matching(topics, problem).isPresent())
-                        .limit(STAGE_CANDIDATES)
+                        .toList();
+                // A stage always has an upper bound, so its candidates cover it completely.
+                List<Suggestion> found = varied(matches, window, STAGE_CANDIDATES).stream()
                         .map(problem -> suggestion(problem, matching(topics, problem).orElse(anyTopic(problem)),
                                 window, stage, reinforcing))
                         .toList();
                 if (found.isEmpty()) {
                     empty.add(stage.label + window.describe());
                 }
-                defaults.addAll(first(found, PER_STAGE));
+                defaults.addAll(sampler.spread(found, PER_STAGE));
                 candidates.addAll(found);
             }
             if (!empty.isEmpty()) {
@@ -285,8 +339,12 @@ public class PracticeRecommendationService {
             return new Found(defaults, candidates);
         }
 
-        private static List<Suggestion> first(List<Suggestion> suggestions, int count) {
-            return suggestions.subList(0, Math.min(count, suggestions.size()));
+        private List<CodeforcesProblem> varied(List<CodeforcesProblem> ordered, Range applied, int count) {
+            // Without any reference the easiest ones stay first, as the notice says.
+            if (applied.min() == null && applied.max() == null) {
+                return ordered.subList(0, Math.min(count, ordered.size()));
+            }
+            return sampler.spread(ProblemRecommendationService.pool(ordered, applied, count), count);
         }
 
         private static Optional<String> matching(List<String> topics, CodeforcesProblem problem) {

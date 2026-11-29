@@ -47,12 +47,14 @@ class ProblemRecommendationServiceTests {
     private final ProblemResolutionService resolutions = mock(ProblemResolutionService.class);
     private final ProblemService problems = mock(ProblemService.class);
     private final CodeforcesProblemCatalog codeforces = mock(CodeforcesProblemCatalog.class);
-    private final ProblemRecommendationService service =
-            new ProblemRecommendationService(reports, assignments, resolutions, problems, codeforces);
+    private final TeamSolvedService teamSolved = mock(TeamSolvedService.class);
+    private final ProblemRecommendationService service = new ProblemRecommendationService(reports, assignments,
+            resolutions, problems, codeforces, teamSolved, CandidateSampler.first());
     private final Map<Integer, List<ProblemResponse>> bank = new HashMap<>();
 
     @BeforeEach
     void teamThatSolvedProblemsRated900And1100() {
+        when(teamSolved.solved(7)).thenReturn(TeamSolvedService.TeamSolved.NONE);
         weakTopics(topic(1, "graphs", 4, 1, true), topic(2, "strings", 2, 2, false));
         when(resolutions.findResolutionsByTeamId(7)).thenReturn(List.of(
                 resolution(501, Verdict.ACCEPTED), resolution(502, Verdict.ACCEPTED),
@@ -205,7 +207,7 @@ class ProblemRecommendationServiceTests {
 
         assertThatThrownBy(() -> service.recommend(7, RecommendationCriteria.NONE))
                 .isInstanceOf(ForbiddenException.class);
-        verifyNoInteractions(assignments, resolutions, problems, codeforces);
+        verifyNoInteractions(assignments, resolutions, problems, codeforces, teamSolved);
     }
 
     @Test
@@ -232,9 +234,62 @@ class ProblemRecommendationServiceTests {
         var result = service.recommend(7, RecommendationCriteria.NONE);
 
         assertThat(result.candidates()).hasSize(15);
-        assertThat(result.problems()).extracting(ProblemRecommendation::title).containsExactly("P100", "P101", "P102");
+        assertThat(result.problems()).extracting(ProblemRecommendation::title).containsExactly("P100", "P106", "P113");
         assertThat(result.candidates()).containsAll(result.problems());
         verifyNoInteractions(codeforces);
+    }
+
+    @Test
+    void candidatesCoverTheWholeRangeInsteadOfOnlyTheEasiestOnes() {
+        List<ProblemResponse> many = new ArrayList<>();
+        for (int i = 0; i <= 30; i++) {
+            many.add(local(100 + i, "P" + (100 + i), String.valueOf(1000 + i * 10)));
+        }
+        bank.put(1, many);
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        assertThat(result.candidates()).hasSize(15);
+        assertThat(result.candidates()).extracting(candidate -> Integer.parseInt(candidate.difficulty()))
+                .anyMatch(difficulty -> difficulty >= 1270);
+    }
+
+    @Test
+    void codeforcesCandidatesAreNotCutAtTheHundredEasiest() {
+        List<CodeforcesProblem> many = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            many.add(cf(1000 + i, "A", "CF" + i, 1000 + i, "graphs"));
+        }
+        when(codeforces.problems()).thenReturn(many);
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        assertThat(result.candidates()).extracting(candidate -> Integer.parseInt(candidate.difficulty()))
+                .anyMatch(difficulty -> difficulty >= 1250);
+    }
+
+    @Test
+    void whatHalfTheTeamAlreadySolvedIsLeftOutAndTheRestSaysHowManySolvedIt() {
+        bank.put(1, List.of(local(11, "Known", "1000"), local(12, "Partly", "1100"), local(13, "Fresh", "1200")));
+        when(codeforces.problems()).thenReturn(List.of(cf(5, "B", "Known outside", 1100, "graphs")));
+        when(teamSolved.solved(7)).thenReturn(new TeamSolvedService.TeamSolved(4, 4, false, false,
+                Map.of("11A", 2, "12A", 1, "5B", 3)));
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        assertThat(result.candidates()).extracting(ProblemRecommendation::title).containsExactly("Partly", "Fresh");
+        assertThat(result.candidates().getFirst().reason()).contains("Lo resolvieron 1 de 4 integrantes revisados");
+        assertThat(result.candidates().get(1).reason()).doesNotContain("integrantes revisados");
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("la mitad o más"));
+    }
+
+    @Test
+    void theTeamReviewNoticesReachTheResult() {
+        bank.put(1, List.of(local(11, "Local", "1100")));
+        when(teamSolved.solved(7)).thenReturn(new TeamSolvedService.TeamSolved(8, 5, false, false, Map.of()));
+
+        assertThat(service.recommend(7, RecommendationCriteria.NONE).notices())
+                .anyMatch(notice -> notice.contains("5 de 8"));
     }
 
     @Test

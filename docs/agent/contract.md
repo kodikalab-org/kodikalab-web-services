@@ -121,6 +121,14 @@ repetir la solicitud completa con su nombre.
 - **Fuente:** primero el catálogo, sin problemas ya asignados al equipo. Si no alcanza para 3 por tema, Codeforces. Un
   problema de Codeforces llega sin `problemId`: hay que importarlo (`POST /problems/codeforces/import`) antes de
   asignarlo.
+- **Resueltos por el equipo:** se consulta en Codeforces el historial (hasta 5000 envíos) de cada integrante activo. Un
+  problema que ya resolvió la mitad o más de los integrantes revisados se descarta; si lo resolvieron menos, su motivo
+  dice cuántos, sin nombres ni usuarios. Los historiales se guardan 1 hora en memoria (se pierde al reiniciar). Pasados
+  20 segundos no se empiezan consultas nuevas y, tras 2 fallos seguidos de Codeforces, se deja de consultar. Si no se
+  revisó a todos, un aviso lo dice; la siguiente petición continúa con los pendientes.
+- **Variedad:** el rango se parte en tramos y se toma un problema al azar de cada uno, así los candidatos y las
+  propuestas por defecto no son siempre los más fáciles. Sin dificultad máxima, se reparte entre los más fáciles (hasta
+  el triple de lo necesario).
 - **Selección:** Java arma hasta unos 15 candidatos (repartidos entre los temas, al menos 3 por tema). `recommendProblems`
   los entrega al modelo con una clave (`C1`, `C2`…), tema, dificultad, título y fuente, sin enlaces; el modelo elige con
   `selectProblems` (claves y una razón breve). Java rechaza las claves que no son candidatas. Las tarjetas y sus datos
@@ -149,8 +157,12 @@ La tool `recommendPractice` solo recibe lo conversado: `goal` (`PRACTICE` por de
 - **Temas:** el pedido; si no, los temas por reforzar de sus equipos (el abierto, o hasta 3 activos). Si estos no dan
   resultados, se proponen otros temas y se avisa. Por defecto, sin temas se muestran hasta
   6 propuestas y con temas hasta 3 por tema.
-- **Referencia:** el rating del perfil; si no hay, la mediana de lo resuelto cuando hay al menos 5 problemas con rating.
-- **`PRACTICE`:** el rango pedido; si no, de la referencia a +300; sin referencia, de menor a mayor.
+- **Referencia:** el rating del perfil; si no hay, la mediana de lo resuelto cuando hay al menos 5 problemas con rating;
+  si tampoco, el nivel declarado (`PRINCIPIANTE` 900, `INTERMEDIO` 1200, `AVANZADO` 1600), con un aviso.
+- **Variedad:** igual que para el coach. Sin ninguna referencia ni rango, quedan los más fáciles.
+- **`PRACTICE`:** el rango pedido; si no, según el objetivo del perfil respecto a la referencia, con un aviso cuando
+  cambia el rango: «Mejorar mi nivel» o sin objetivo, de 0 a +300; «Clasificar a competencias», +100 a +400;
+  «Prepararme para entrevistas», −100 a +200; «Aprender por diversión», −200 a +200. Sin referencia, de menor a mayor.
 - **`CONTEST`:** `WARMUP` (referencia −200 a −100), `LEVEL` (referencia a +100) y `CHALLENGE` (+200 a +300), hasta 2 por
   etapa en el plan final. Con rango pedido, las etapas empiezan en su mínimo (o terminan en su máximo si solo hay máximo) y ningún
   problema sale del rango. Sin referencia ni rango, se pide un rango. Una etapa sin problemas se informa, no se rellena.
