@@ -216,7 +216,7 @@ public class CompetitionServiceImpl implements CompetitionService {
         return competitionRepository.findById(competitionId).map(competition -> new CompetitionDetail(
                 competition.getId(), competition.getGroup() == null ? null : competition.getGroup().getId(),
                 competition.getEventName(), competition.getStatus(), competition.getPenaltyRule(),
-                competition.getStartsAt(), competition.getEndsAt()));
+                competition.getStartsAt(), competition.getEndsAt(), competition.getScoreboardFreezeMinutes()));
     }
 
     @Override

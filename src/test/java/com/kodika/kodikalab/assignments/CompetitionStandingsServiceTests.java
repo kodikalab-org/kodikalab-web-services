@@ -27,6 +27,8 @@ import com.kodika.kodikalab.teams.studygroup.dto.StudyGroupSummary;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
+import com.kodika.kodikalab.support.MutableClock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -55,6 +57,7 @@ class CompetitionStandingsServiceTests {
     ProblemService problems;
     ProblemResolutionService resolutions;
     CompetitionStandingsService service;
+    MutableClock clock;
 
     @BeforeEach
     void setUp() {
@@ -65,8 +68,9 @@ class CompetitionStandingsServiceTests {
         competitionProblems = mock(CompetitionProblemService.class);
         problems = mock(ProblemService.class);
         resolutions = mock(ProblemResolutionService.class);
+        clock = new MutableClock(START.plusMinutes(10).toInstant());
         service = new CompetitionStandingsServiceImpl(resolver, competitions, groups, memberships,
-                competitionProblems, problems, resolutions);
+                competitionProblems, problems, resolutions, clock);
 
         when(resolver.currentUser()).thenReturn(user(10, Role.COACH, UserStatus.ACTIVO));
         when(groups.findSummaryById(3)).thenReturn(Optional.of(new StudyGroupSummary(3, 10)));
@@ -320,10 +324,136 @@ class CompetitionStandingsServiceTests {
         verifyNoInteractions(competitions);
     }
 
+    // ---- globos, primer aceptado y congelamiento (S6/S10)
+
+    @Test
+    void exposesTheStoredBalloonColorAndFallsBackToAPaletteByPosition() {
+        when(competitionProblems.findByCompetitionId(5)).thenReturn(List.of(
+                new AssignmentData(11, 5, 101, "A", 100, "#00FF00", START),
+                new AssignmentData(12, 5, 102, "B", 200, null, START),
+                new AssignmentData(13, 5, 103, "C", 50, " ", START)));
+
+        CompetitionStandingsResponse response = service.standings(5);
+
+        assertThat(response.problems()).extracting("balloonColor").containsExactly("#00FF00",
+                CompetitionStandingsServiceImpl.DEFAULT_BALLOON_COLORS.get(1),
+                CompetitionStandingsServiceImpl.DEFAULT_BALLOON_COLORS.get(2));
+    }
+
+    @Test
+    void marksTheEarliestAcceptedOfEachProblemAndSharesTies() {
+        when(resolutions.findAttemptsByCompetition(5, 3)).thenReturn(List.of(
+                attempt(1, 31, 11, Verdict.ACCEPTED, 12), attempt(2, 32, 11, Verdict.ACCEPTED, 12),
+                attempt(3, 33, 11, Verdict.ACCEPTED, 30), attempt(4, 33, 12, Verdict.ACCEPTED, 7),
+                attempt(5, 32, 13, Verdict.WRONG_ANSWER, 3)));
+
+        CompetitionStandingsResponse response = service.standings(5);
+
+        assertThat(byUser(response, 7).cells().get(0).firstSolve()).isTrue();
+        assertThat(byUser(response, 8).cells().get(0).firstSolve()).isTrue();
+        assertThat(byUser(response, 9).cells().get(0).firstSolve()).isFalse();
+        assertThat(byUser(response, 9).cells().get(1).firstSolve()).isTrue();
+        assertThat(byUser(response, 7).cells().get(1).firstSolve()).isFalse();
+        assertThat(response.rows()).extracting(row -> row.cells().get(2).firstSolve()).containsOnly(false);
+    }
+
+    @Test
+    void beforeTheFreezeEveryoneSeesLiveDataAndTheBoardIsNotFrozen() {
+        when(resolver.currentUser()).thenReturn(user(7, Role.PRACTICANTE, UserStatus.ACTIVO));
+        when(competitions.findDetailById(5)).thenReturn(Optional.of(detail(PenaltyRule.ICPC_20_MIN)));
+        when(resolutions.findAttemptsByCompetition(5, 3)).thenReturn(List.of(
+                attempt(1, 32, 11, Verdict.ACCEPTED, 10)));
+
+        CompetitionStandingsResponse response = service.standings(5);
+
+        assertThat(response.frozen()).isFalse();
+        assertThat(response.liveView()).isTrue();
+        assertThat(response.freezeStartsAt()).isEqualTo(END.minusMinutes(60));
+        assertThat(byUser(response, 8).solved()).isEqualTo(1);
+    }
+
+    @Test
+    void duringTheFreezeAPractitionerSeesOthersFrozenButHisOwnRowLive() {
+        when(resolver.currentUser()).thenReturn(user(7, Role.PRACTICANTE, UserStatus.ACTIVO));
+        clock.advance(Duration.ofMinutes(250)); // minuto 260; el congelamiento empieza en el 240
+        when(resolutions.findAttemptsByCompetition(5, 3)).thenReturn(List.of(
+                attempt(1, 32, 11, Verdict.ACCEPTED, 30),                                   // Beto: antes
+                attempt(2, 32, 12, Verdict.WRONG_ANSWER, 250), attempt(3, 32, 12, Verdict.ACCEPTED, 255), // después
+                attempt(4, 31, 12, Verdict.ACCEPTED, 250),                                  // Ana (yo): después
+                attempt(5, 33, 11, Verdict.ACCEPTED, 245)));                                // Carla: después
+
+        CompetitionStandingsResponse response = service.standings(5);
+
+        assertThat(response.frozen()).isTrue();
+        assertThat(response.liveView()).isFalse();
+        Row ana = byUser(response, 7);
+        assertThat(ana.solved()).isEqualTo(1);
+        assertThat(ana.cells().get(1).result()).isEqualTo(AssignmentStatus.RESUELTO);
+        assertThat(ana.cells().get(1).minutes()).isEqualTo(250);
+        Row beto = byUser(response, 8);
+        assertThat(beto.solved()).isEqualTo(1);
+        assertThat(beto.penaltyMinutes()).isEqualTo(30);
+        assertThat(beto.cells().get(1).result()).isEqualTo(AssignmentStatus.FROZEN);
+        assertThat(beto.cells().get(1).attempts()).isEqualTo(2);
+        assertThat(beto.cells().get(1).minutes()).isNull();
+        Row carla = byUser(response, 9);
+        assertThat(carla.solved()).isZero();
+        assertThat(carla.cells().get(0).result()).isEqualTo(AssignmentStatus.FROZEN);
+        assertThat(carla.cells().get(0).attempts()).isEqualTo(1);
+        // Ana (1 resuelto, penalización 250) y Beto (1, 30): Beto va primero con los datos visibles.
+        assertThat(response.rows()).extracting(Row::userId).containsExactly(8, 7, 9);
+    }
+
+    @Test
+    void theOwningCoachAlwaysSeesLiveDataDuringTheFreeze() {
+        clock.advance(Duration.ofMinutes(250));
+        when(resolutions.findAttemptsByCompetition(5, 3)).thenReturn(List.of(
+                attempt(1, 32, 12, Verdict.ACCEPTED, 255)));
+
+        CompetitionStandingsResponse response = service.standings(5);
+
+        assertThat(response.frozen()).isTrue();
+        assertThat(response.liveView()).isTrue();
+        assertThat(byUser(response, 8).cells().get(1).result()).isEqualTo(AssignmentStatus.RESUELTO);
+        assertThat(byUser(response, 8).solved()).isEqualTo(1);
+    }
+
+    @Test
+    void afterTheContestIsFinishedEverythingIsVisible() {
+        when(resolver.currentUser()).thenReturn(user(7, Role.PRACTICANTE, UserStatus.ACTIVO));
+        clock.advance(Duration.ofMinutes(400));
+        when(competitions.findDetailById(5)).thenReturn(Optional.of(new CompetitionDetail(5, 3, "Semanal 12",
+                CompetitionStatus.FINALIZADA, PenaltyRule.ICPC_20_MIN, START, END, 60)));
+        when(resolutions.findAttemptsByCompetition(5, 3)).thenReturn(List.of(
+                attempt(1, 32, 12, Verdict.ACCEPTED, 255)));
+
+        CompetitionStandingsResponse response = service.standings(5);
+
+        assertThat(response.frozen()).isFalse();
+        assertThat(byUser(response, 8).cells().get(1).result()).isEqualTo(AssignmentStatus.RESUELTO);
+    }
+
+    @Test
+    void aContestWithoutFreezeMinutesNeverFreezes() {
+        when(resolver.currentUser()).thenReturn(user(7, Role.PRACTICANTE, UserStatus.ACTIVO));
+        clock.advance(Duration.ofMinutes(290));
+        when(competitions.findDetailById(5)).thenReturn(Optional.of(new CompetitionDetail(5, 3, "Semanal 12",
+                CompetitionStatus.EN_CURSO, PenaltyRule.ICPC_20_MIN, START, END, 0)));
+
+        CompetitionStandingsResponse response = service.standings(5);
+
+        assertThat(response.frozen()).isFalse();
+        assertThat(response.freezeStartsAt()).isNull();
+    }
+
     // ---- utilidades
 
+    private static Row byUser(CompetitionStandingsResponse response, int userId) {
+        return response.rows().stream().filter(row -> row.userId() == userId).findFirst().orElseThrow();
+    }
+
     private static CompetitionDetail detail(PenaltyRule rule) {
-        return new CompetitionDetail(5, 3, "Semanal 12", CompetitionStatus.EN_CURSO, rule, START, END);
+        return new CompetitionDetail(5, 3, "Semanal 12", CompetitionStatus.EN_CURSO, rule, START, END, 60);
     }
 
     private static GroupMemberData member(int membershipId, int userId, String name, MembershipStatus status) {
