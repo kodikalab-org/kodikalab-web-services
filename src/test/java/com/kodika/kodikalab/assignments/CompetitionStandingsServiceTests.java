@@ -1,5 +1,6 @@
 package com.kodika.kodikalab.assignments;
 
+import com.kodika.kodikalab.competitions.competitionaccess.ContestKeyRequiredException;
 import com.kodika.kodikalab.assignments.dto.CompetitionStandingsResponse;
 import com.kodika.kodikalab.assignments.dto.CompetitionStandingsResponse.Cell;
 import com.kodika.kodikalab.assignments.dto.CompetitionStandingsResponse.Row;
@@ -10,6 +11,7 @@ import com.kodika.kodikalab.competitions.competition.CompetitionService;
 import com.kodika.kodikalab.competitions.competition.CompetitionStatus;
 import com.kodika.kodikalab.competitions.competition.PenaltyRule;
 import com.kodika.kodikalab.competitions.competition.dto.CompetitionDetail;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemService;
 import com.kodika.kodikalab.competitions.competitionproblem.dto.AssignmentData;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolutionService;
@@ -58,6 +60,7 @@ class CompetitionStandingsServiceTests {
     ProblemResolutionService resolutions;
     CompetitionStandingsService service;
     MutableClock clock;
+    CompetitionAccessService access;
 
     @BeforeEach
     void setUp() {
@@ -68,9 +71,10 @@ class CompetitionStandingsServiceTests {
         competitionProblems = mock(CompetitionProblemService.class);
         problems = mock(ProblemService.class);
         resolutions = mock(ProblemResolutionService.class);
+        access = mock(CompetitionAccessService.class);
         clock = new MutableClock(START.plusMinutes(10).toInstant());
         service = new CompetitionStandingsServiceImpl(resolver, competitions, groups, memberships,
-                competitionProblems, problems, resolutions, clock);
+                competitionProblems, problems, resolutions, access, clock);
 
         when(resolver.currentUser()).thenReturn(user(10, Role.COACH, UserStatus.ACTIVO));
         when(groups.findSummaryById(3)).thenReturn(Optional.of(new StudyGroupSummary(3, 10)));
@@ -477,5 +481,15 @@ class CompetitionStandingsServiceTests {
         user.setRole(role);
         user.setStatus(status);
         return user;
+    }
+
+    @Test
+    void aPractitionerWithoutTheContestKeyCannotSeeTheStandings() {
+        User practitioner = user(7, Role.PRACTICANTE, UserStatus.ACTIVO);
+        when(resolver.currentUser()).thenReturn(practitioner);
+        org.mockito.Mockito.doThrow(new ContestKeyRequiredException()).when(access).requireAccess(5, practitioner);
+
+        assertThatThrownBy(() -> service.standings(5)).isInstanceOf(ContestKeyRequiredException.class);
+        verifyNoInteractions(resolutions);
     }
 }

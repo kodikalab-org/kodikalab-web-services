@@ -2,6 +2,7 @@ package com.kodika.kodikalab.competitions.problemresolution;
 
 import com.kodika.kodikalab.common.exception.FieldValidationException;
 import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.competitions.problemresolution.dto.CodeforcesImport;
 import com.kodika.kodikalab.competitions.problemresolution.dto.CodeforcesTarget;
 import com.kodika.kodikalab.problems.codeforces.CodeforcesProblemCode;
@@ -47,16 +48,19 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
     private final GroupMembershipService membershipService;
     private final StudyGroupService groupService;
     private final CurrentUserResolver currentUserResolver;
+    private final CompetitionAccessService accessService;
 
     public ProblemResolutionServiceImpl(ProblemResolutionRepository problemResolutionRepository,
                                         CompetitionProblemRepository assignmentRepository,
                                         GroupMembershipService membershipService, StudyGroupService groupService,
-                                        CurrentUserResolver currentUserResolver) {
+                                        CurrentUserResolver currentUserResolver,
+                                        CompetitionAccessService accessService) {
         this.problemResolutionRepository = problemResolutionRepository;
         this.assignmentRepository = assignmentRepository;
         this.membershipService = membershipService;
         this.groupService = groupService;
         this.currentUserResolver = currentUserResolver;
+        this.accessService = accessService;
     }
 
     @Override
@@ -247,6 +251,7 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         CompetitionProblem assignment = assignmentRepository.findById(competitionProblemId)
                 .orElseThrow(() -> new NotFoundException("El problema no está asignado a una competencia existente"));
         validateAssignment(teamId, competitionProblemId, assignment);
+        accessService.requireAccess(assignment.getCompetition(), user);
         return new Eligibility(membership, assignment);
     }
 

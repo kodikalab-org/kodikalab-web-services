@@ -11,6 +11,7 @@ import com.kodika.kodikalab.competitions.competition.dto.CompetitionListResponse
 import com.kodika.kodikalab.competitions.competition.dto.CompetitionResponse;
 import com.kodika.kodikalab.competitions.competition.dto.CompetitionSummary;
 import com.kodika.kodikalab.competitions.competition.dto.CreateCompetitionRequest;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembershipService;
 import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
@@ -43,16 +44,19 @@ public class CompetitionServiceImpl implements CompetitionService {
     private final PasswordEncoder passwordEncoder;
     private final EntityManager entityManager;
     private final GroupMembershipService membershipService;
+    private final CompetitionAccessService accessService;
 
     public CompetitionServiceImpl(CompetitionRepository competitionRepository, StudyGroupService groupService,
                                   CurrentUserResolver currentUserResolver, PasswordEncoder passwordEncoder,
-                                  EntityManager entityManager, GroupMembershipService membershipService) {
+                                  EntityManager entityManager, GroupMembershipService membershipService,
+                                  CompetitionAccessService accessService) {
         this.competitionRepository = competitionRepository;
         this.groupService = groupService;
         this.currentUserResolver = currentUserResolver;
         this.passwordEncoder = passwordEncoder;
         this.entityManager = entityManager;
         this.membershipService = membershipService;
+        this.accessService = accessService;
     }
 
     @Override
@@ -209,7 +213,12 @@ public class CompetitionServiceImpl implements CompetitionService {
                 && user.getId().equals(member.userId()) && member.status() == MembershipStatus.ACTIVO)) {
             throw new ForbiddenException("No pertenece a este equipo");
         }
-        List<CompetitionListItem> items = competitionRepository.findListItemsByTeamId(teamId);
+        java.util.Set<Integer> granted = user.getRole() == Role.COACH ? java.util.Set.of()
+                : accessService.grantedCompetitionIds(user);
+        List<CompetitionListItem> items = competitionRepository.findListItemsByTeamId(teamId).stream()
+                .map(item -> item.withAccess(!item.requiresKey() || user.getRole() == Role.COACH
+                        || granted.contains(item.id())))
+                .toList();
         return new CompetitionListResponse(teamId, items.size(), items);
     }
 

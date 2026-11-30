@@ -461,6 +461,8 @@ class AssignmentsIntegrationTests {
                 .andExpect(status().isCreated()));
         int competitionId = JsonPath.read(created, "$.id");
         assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]").andExpect(status().isCreated());
+        jdbc.update("INSERT INTO competencia_acceso(competencia_id, usuario_id, concedido_en) VALUES (?, ?, now())",
+                competitionId, member.id());
 
         mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
                         .param("teamId", "" + teamId))
@@ -468,6 +470,87 @@ class AssignmentsIntegrationTests {
                 .andExpect(jsonPath("$.items[0].competition.accessType").value("PRIVADO_PASS"))
                 .andExpect(content().string(not(containsString("secreto"))))
                 .andExpect(content().string(not(containsString("$2a"))));
+    }
+
+    // ---- competencias privadas: clave de acceso
+
+    @Test
+    void aPrivateContestStaysClosedToPractitionersUntilTheyValidateTheKey() throws Exception {
+        int problem = createProblem("Privada clave", "CSES-KEY", null);
+        int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"Simulacro con clave\",\"accessType\":\"PRIVADO_PASS\","
+                + "\"accessKey\":\"secreto-123\",\"startsAt\":\"2026-12-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2026-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+        int assignment = JsonPath.read(body(assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]")
+                .andExpect(status().isCreated())), "$.assigned[0].competitionProblemId");
+        changeStatus(coachSession, competitionId, "EN_CURSO").andExpect(status().isOk());
+
+        // El listado de competencias avisa que pide clave y que aún no hay acceso.
+        mvc.perform(get("/api/competitions").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].requiresKey").value(true))
+                .andExpect(jsonPath("$.items[0].hasAccess").value(false));
+        // Sin clave: los problemas se ocultan del listado y todo lo demás responde 403 con código estable.
+        mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId).param("competitionId", "" + competitionId))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
+        mvc.perform(get("/api/problems/assigned/" + assignment).contextPath("/api").with(Bearer.of(memberSession)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(memberSession)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+        resolve(memberSession, assignment, "{\"language\":\"Java\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM resolucion_problema WHERE competencia_problema_id = ?",
+                Integer.class, assignment)).isZero();
+
+        // El coach responsable no necesita clave.
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(coachSession)))
+                .andExpect(status().isOk());
+        send("/api/competitions/" + competitionId + "/access", coachSession, "{}").andExpect(status().isOk());
+
+        // Clave incorrecta: 403 con su código y nada se guarda; quien no es del grupo tampoco entra.
+        send("/api/competitions/" + competitionId + "/access", memberSession, "{\"accessKey\":\"mala\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_INVALID"))
+                .andExpect(jsonPath("$.message").value("La clave de acceso es incorrecta"));
+        send("/api/competitions/" + competitionId + "/access", login(outsider), "{\"accessKey\":\"secreto-123\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").doesNotExist());
+        send("/api/competitions/" + competitionId + "/access", memberSession, "{\"accessKey\":\"  \"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.accessKey").exists());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM competencia_acceso WHERE competencia_id = ?",
+                Integer.class, competitionId)).isZero();
+
+        // Clave correcta (dos veces: idempotente): queda registrada una sola concesión.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            send("/api/competitions/" + competitionId + "/access", memberSession, "{\"accessKey\":\"secreto-123\"}")
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.competitionId").value(competitionId))
+                    .andExpect(jsonPath("$.hasAccess").value(true));
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM competencia_acceso WHERE competencia_id = ? AND usuario_id = ?",
+                Integer.class, competitionId, member.id())).isEqualTo(1);
+
+        mvc.perform(get("/api/competitions").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(jsonPath("$.items[0].requiresKey").value(true))
+                .andExpect(jsonPath("$.items[0].hasAccess").value(true));
+        mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(memberSession)))
+                .andExpect(status().isOk());
+        resolve(memberSession, assignment, "{\"language\":\"Java\"}").andExpect(status().isCreated());
+        // Otro integrante sigue sin acceso.
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(login(secondMember))))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
     }
 
     // ---- ciclo de vida de la competencia
@@ -551,11 +634,11 @@ class AssignmentsIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.teamId").value(teamId))
                 .andExpect(jsonPath("$.topics.length()").value(2));
-        // Una vez finalizada la competencia el practicante todavía puede registrar su avance (repaso).
         int other = JsonPath.read(body(mvc.perform(get("/api/problems/assigned").contextPath("/api")
                         .with(Bearer.of(memberSession)).param("teamId", "" + teamId).param("status", "SIN_INTENTOS"))
                 .andExpect(status().isOk())), "$.items[0].competitionProblemId");
-        resolve(memberSession, other, resolution).andExpect(status().isCreated());
+        // Tras FINALIZADA ya no se registran resoluciones.
+        resolve(memberSession, other, resolution).andExpect(status().isConflict());
     }
 
     // ---- US-10: progreso por tema
@@ -731,10 +814,18 @@ class AssignmentsIntegrationTests {
 
     private int createCompetition(String name, String state) throws Exception {
         String unique = name + " " + UUID.randomUUID().toString().substring(0, 6);
-        return JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
-                + ",\"eventName\":\"" + unique + "\",\"status\":\"" + state + "\","
+        int id = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"" + unique + "\",\"status\":\"PROGRAMADA\","
                 + "\"startsAt\":\"2026-12-01T09:00:00-05:00\",\"endsAt\":\"2026-12-01T14:00:00-05:00\"}")
                 .andExpect(status().isCreated())), "$.id");
+        // Una competencia nueva siempre nace PROGRAMADA; los demás estados se alcanzan avanzando paso a paso.
+        if (!state.equals("PROGRAMADA")) {
+            changeStatus(coachSession, id, "EN_CURSO").andExpect(status().isOk());
+        }
+        if (state.equals("FINALIZADA")) {
+            changeStatus(coachSession, id, "FINALIZADA").andExpect(status().isOk());
+        }
+        return id;
     }
 
     private static String body(ResultActions actions) throws Exception {

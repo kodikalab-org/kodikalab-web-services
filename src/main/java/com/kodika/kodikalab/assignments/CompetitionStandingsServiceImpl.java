@@ -9,6 +9,7 @@ import com.kodika.kodikalab.common.exception.FieldValidationException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.competitions.competition.CompetitionService;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.competitions.competition.CompetitionStatus;
 import com.kodika.kodikalab.competitions.competition.PenaltyRule;
 import com.kodika.kodikalab.competitions.competition.dto.CompetitionDetail;
@@ -57,6 +58,7 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
     private final ProblemService problemService;
     private final ProblemResolutionService resolutionService;
     private final Clock clock;
+    private final CompetitionAccessService accessService;
 
     /** Colores de globo por defecto, por orden de letra, cuando la asignación no guarda uno. */
     static final List<String> DEFAULT_BALLOON_COLORS = List.of("#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA",
@@ -67,9 +69,10 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
                                            CompetitionService competitionService, StudyGroupService groupService,
                                            GroupMembershipService membershipService,
                                            CompetitionProblemService competitionProblemService,
-                                           ProblemService problemService, ProblemResolutionService resolutionService) {
+                                           ProblemService problemService, ProblemResolutionService resolutionService,
+                                           CompetitionAccessService accessService) {
         this(currentUserResolver, competitionService, groupService, membershipService, competitionProblemService,
-                problemService, resolutionService, Clock.systemUTC());
+                problemService, resolutionService, accessService, Clock.systemUTC());
     }
 
     CompetitionStandingsServiceImpl(CurrentUserResolver currentUserResolver,
@@ -77,7 +80,7 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
                                            GroupMembershipService membershipService,
                                            CompetitionProblemService competitionProblemService,
                                            ProblemService problemService, ProblemResolutionService resolutionService,
-                                           Clock clock) {
+                                           CompetitionAccessService accessService, Clock clock) {
         this.currentUserResolver = currentUserResolver;
         this.competitionService = competitionService;
         this.groupService = groupService;
@@ -86,6 +89,7 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
         this.problemService = problemService;
         this.resolutionService = resolutionService;
         this.clock = clock;
+        this.accessService = accessService;
     }
 
     /** Fila aún sin posición: el resultado de un integrante en cada problema y sus totales. */
@@ -111,6 +115,7 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
             throw new ConflictException("La información del equipo de la competencia está incompleta");
         }
         List<GroupMemberData> members = authorize(user, teamId);
+        accessService.requireAccess(competitionId, user);
 
         List<AssignmentData> assignments = competitionProblemService.findByCompetitionId(competitionId).stream()
                 .sorted((left, right) -> AssignedProblemsServiceImpl.compareLetters(left.letter(), right.letter()))
