@@ -21,6 +21,8 @@ public record ModelCallLog(String step, String agent) implements CallAdvisor {
 
     @Override
     public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
+        // Rounds of the tool loop pass through here too, so an expired deadline stops the next provider call.
+        AgentDeadline.check();
         long start = System.nanoTime();
         ChatClientResponse response = null;
         try {

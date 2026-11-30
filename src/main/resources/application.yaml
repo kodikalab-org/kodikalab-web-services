@@ -77,6 +77,15 @@ jwt:
   expiration: ${JWT_EXPIRATION:86400000}
 
 kodikalab:
+  agent:
+    # Tiempo total de un mensaje (router, tools y reintentos). Debe quedar por debajo del tiempo máximo del frontend (90 s).
+    deadline: ${AGENT_DEADLINE:75s}
+    # Mensajes que el asistente atiende a la vez, sumando a todas las personas.
+    max-concurrent: ${AGENT_MAX_CONCURRENT:8}
+    history:
+      # Turnos (pregunta y respuesta) de la conversación que se envían al modelo, con tope de caracteres.
+      turns: 10
+      max-chars: 6000
   mail:
     # Remitente de los correos del sistema. Sin remitente el restablecimiento de contraseña responde 503.
     from: ${MAIL_FROM:${MAIL_USERNAME:}}
