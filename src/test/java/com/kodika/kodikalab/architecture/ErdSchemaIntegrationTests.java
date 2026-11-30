@@ -36,6 +36,7 @@ class ErdSchemaIntegrationTests {
     private static final String INT = "integer";
     private static final String VARCHAR = "character varying";
     private static final String TIMESTAMPTZ = "timestamp with time zone";
+    private static final String UUID_TYPE = "uuid";
     private static final boolean NULL = true;
     private static final boolean NOT_NULL = false;
 
@@ -131,6 +132,14 @@ class ErdSchemaIntegrationTests {
                 col("posicion_final", INT, null, NULL), col("problemas_resueltos", INT, null, NULL),
                 col("estado", VARCHAR, 20, NOT_NULL), col("registrado_en", TIMESTAMPTZ, null, NOT_NULL),
                 col("confirmado_en", TIMESTAMPTZ, null, NULL)));
+        ERD.put("conversacion_agente", List.of(
+                col("id", UUID_TYPE, null, NOT_NULL), col("usuario_id", INT, null, NOT_NULL),
+                col("titulo", VARCHAR, 120, NOT_NULL), col("creado_en", TIMESTAMPTZ, null, NOT_NULL),
+                col("actualizado_en", TIMESTAMPTZ, null, NOT_NULL)));
+        ERD.put("mensaje_agente", List.of(
+                col("id", "bigint", null, NOT_NULL), col("conversacion_id", UUID_TYPE, null, NOT_NULL),
+                col("rol", VARCHAR, 20, NOT_NULL), col("contenido", "text", null, NOT_NULL),
+                col("payload", "text", null, NULL), col("creado_en", TIMESTAMPTZ, null, NOT_NULL)));
     }
 
     /** Relaciones visibles del ERD: tabla.columna -> tabla_referenciada.columna. */
@@ -150,7 +159,9 @@ class ErdSchemaIntegrationTests {
             "problema_tema.tema_id -> tema.id",
             "categoria.idgrupo -> grupo_estudio.id",
             "ranking_equipo_actual.grupo_id -> grupo_estudio.id",
-            "resultado_oficial_competencia.competencia_id -> competencia.id");
+            "resultado_oficial_competencia.competencia_id -> competencia.id",
+            "conversacion_agente.usuario_id -> usuario.id",
+            "mensaje_agente.conversacion_id -> conversacion_agente.id");
 
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(System.getenv("ERD_TEST_DB_URL"),
@@ -234,7 +245,8 @@ class ErdSchemaIntegrationTests {
         assertThat(primaryKey("categoria")).containsExactly("idcategoria");
         assertThat(primaryKey("ranking_equipo_actual")).containsExactly("grupo_id");
         for (String table : List.of("grupo_estudio", "practicante_grupo", "competencia", "competencia_problema",
-                "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia")) {
+                "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia",
+                "conversacion_agente", "mensaje_agente")) {
             assertThat(primaryKey(table)).as("PK de %s", table).containsExactly("id");
         }
     }

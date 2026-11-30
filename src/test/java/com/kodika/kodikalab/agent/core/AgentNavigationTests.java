@@ -91,7 +91,7 @@ class AgentNavigationTests {
 
         assertThat(response.navigation()).isNull();
         assertThat(response.navigationOptions()).extracting(NavigationInfo::destination)
-                .contains("HOME", "GROUPS", "CREATE_GROUP").doesNotContain("PROGRESS", "RESOURCES", "LAST_CHART");
+                .contains("HOME", "GROUPS", "CREATE_GROUP").doesNotContain("PROGRESS", "RANKING", "LAST_CHART");
         assertThat(response.message()).endsWith("?").doesNotContain("evil");
     }
 
@@ -117,8 +117,8 @@ class AgentNavigationTests {
     @Test
     void eachRoleHasTheDestinationsOfTheContract() {
         assertThat(NavigationDestination.of(Role.COACH)).extracting(Enum::name).containsExactlyInAnyOrder("HOME",
-                "GROUPS", "RANKING", "PROFILE", "ASSIGNED_PROBLEMS", "CONTESTS", "LAST_CHART", "CREATE_GROUP",
-                "GROUP_REQUESTS", "ASSIGN_PROBLEMS", "PERFORMANCE", "HOME_PENDING_REQUESTS", "HOME_WEAK_TOPICS",
+                "GROUPS", "PROFILE", "ASSIGNED_PROBLEMS", "CONTESTS", "LAST_CHART", "CREATE_GROUP",
+                "GROUP_REQUESTS", "OFFICIAL_RESULTS", "RESOURCES", "ASSIGN_PROBLEMS", "PERFORMANCE", "HOME_PENDING_REQUESTS", "HOME_WEAK_TOPICS",
                 "HOME_MY_TEAMS", "HOME_UPCOMING_CONTESTS");
         assertThat(NavigationDestination.of(Role.PRACTICANTE)).extracting(Enum::name).containsExactlyInAnyOrder(
                 "HOME", "GROUPS", "RANKING", "PROFILE", "ASSIGNED_PROBLEMS", "CONTESTS", "LAST_CHART", "PROGRESS",

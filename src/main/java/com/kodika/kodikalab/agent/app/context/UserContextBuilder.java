@@ -57,11 +57,16 @@ public class UserContextBuilder {
             facts.add("Rating de Codeforces: " + training.rating());
         }
         if (training.goal() != null) {
-            facts.add("Objetivo: " + training.goal());
+            facts.add("Objetivo: " + capped(training.goal()));
         }
         if (!training.topicsToReinforce().isEmpty()) {
             facts.add("Temas por reforzar: " + String.join(", ", training.topicsToReinforce()));
         }
+    }
+
+    private static String capped(String text) {
+        String flat = text.replaceAll("\s+", " ").strip();
+        return flat.length() <= MAX_TEXT ? flat : flat.substring(0, MAX_TEXT).stripTrailing() + "…";
     }
 
     /** Only the coach's own list is read, so a team of someone else adds nothing. */

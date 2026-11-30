@@ -22,7 +22,8 @@ spring:
         extra-body:
           include_reasoning: false
       embedding:
-        api-key: ${COHERE_API_KEY}
+        # La configuración de embeddings no se usa todavía: sin clave de Cohere reutiliza la de Groq para no impedir el arranque.
+        api-key: ${COHERE_API_KEY:${GROQ_API_KEY}}
         base-url: https://api.cohere.ai/compatibility/v1
         # embed-v4.0 devuelve 1536 dimensiones por defecto, como text-embedding-3-small, y cabe en un índice HNSW.
         model: ${COHERE_EMBEDDING_MODEL:embed-v4.0}

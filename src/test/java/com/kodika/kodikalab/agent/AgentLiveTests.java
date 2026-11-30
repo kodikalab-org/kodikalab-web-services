@@ -65,8 +65,7 @@ class AgentLiveTests {
     void eachKindOfMessageReachesItsAgent() {
         Map<String, String> expected = new LinkedHashMap<>();
         expected.put("¿En qué temas está más débil mi equipo?", "insights");
-        expected.put("Busco un grupo para entrenar los sábados, nivel intermedio", "teams");
-        expected.put("Crea un grupo llamado Los Recursivos", "actions");
+        expected.put("¿Cómo uso KodikaLab?", "info");
         expected.put("¿Cuál es la política de privacidad de KodikaLab?", "info");
         expected.put("¿Quién ganó el último mundial de fútbol?", "general");
         expected.put("Hola, ¿qué puedes hacer?", "general");
@@ -79,7 +78,7 @@ class AgentLiveTests {
             List<String> wrong = new ArrayList<>();
             expected.forEach((message, agent) -> {
                 // As in the application, the router only lists the agents of the role that would send the message.
-                Role role = "teams".equals(agent) ? Role.PRACTICANTE : Role.COACH;
+                Role role = Role.COACH;
                 List<AgentDefinition> agents = all.stream().filter(definition -> definition.isAllowedFor(role))
                         .toList();
                 String chosen = routing.route(context.getBean(ChatModel.class), message, agents)
@@ -142,7 +141,7 @@ class AgentLiveTests {
 
     private static List<AgentDefinition> agents(InsightTools tools) {
         var catalog = new AgentCatalog();
-        return List.of(catalog.insightsAgent(tools), catalog.teamsAgent(), catalog.actionsAgent(), catalog.infoAgent(),
+        return List.of(catalog.insightsAgent(tools), catalog.infoAgent(),
                 catalog.generalAgent(), catalog.practiceAgent(mock(PracticeTools.class)), catalog.navigationAgent());
     }
 }
