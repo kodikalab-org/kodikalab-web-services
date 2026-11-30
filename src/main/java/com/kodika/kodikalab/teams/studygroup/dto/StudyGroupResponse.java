@@ -12,9 +12,10 @@ public record StudyGroupResponse(
         Integer maxCapacity,
         String sessionSchedule,
         GroupStatus status,
-        GroupVisibility visibility
+        GroupVisibility visibility,
+        long activeMembers
 ) {
-    public static StudyGroupResponse from(StudyGroup group) {
+    public static StudyGroupResponse from(StudyGroup group, long activeMembers) {
         return new StudyGroupResponse(
                 group.getId(),
                 group.getName(),
@@ -23,7 +24,8 @@ public record StudyGroupResponse(
                 group.getMaxCapacity(),
                 group.getSessionSchedule(),
                 group.getStatus(),
-                group.getVisibility()
+                group.getVisibility(),
+                activeMembers
         );
     }
 }
