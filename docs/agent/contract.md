@@ -18,9 +18,10 @@ Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /
 |---|---|---|
 | `POST /agent/chat` | Enviar un mensaje de texto | Matías (F2.1) |
 | `POST /agent/voice` | Enviar audio | Matías (F6.2) |
-| `GET /agent/conversations` | Listar mis conversaciones | Luciano (F2.3) |
-| `GET /agent/conversations/{id}/messages` | Ver el historial | Luciano (F2.3) |
-| `DELETE /agent/conversations/{id}` | Borrar una conversación (`204`) | Luciano (F2.3) |
+| `GET /agent/conversations?page=0&size=20` | Listar mis conversaciones, la más reciente primero (ver §3.1) | Historial |
+| `GET /agent/conversations/{id}` | Ver los mensajes de una conversación | Historial |
+| `PATCH /agent/conversations/{id}` | Cambiar el título `{ "title": "…" }` | Historial |
+| `DELETE /agent/conversations/{id}` | Borrar una conversación y sus mensajes (`204`) | Historial |
 | `POST /agent/confirm` | Ejecutar la acción pendiente | Luciano (F4.1) |
 | `POST /agent/reject` | Descartar la acción pendiente | Luciano (F4.1) |
 | `GET /agent/knowledge/search?q=` | Ver qué fragmentos recupera el RAG (acceso restringido) | Sergio (F5.5) |
@@ -38,7 +39,7 @@ Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /
 | Campo | Obligatorio | Regla |
 |---|---|---|
 | `message` | Sí | De 1 a 1000 caracteres, sin contar espacios en los extremos |
-| `conversationId` | No | Si se omite, se crea una conversación y su id vuelve en la respuesta |
+| `conversationId` | No | Si se omite, se crea una conversación (título: el inicio del primer mensaje) y su id vuelve en la respuesta. Si se envía, debe ser una conversación propia: si no existe o es de otra persona, `404` sin llamar al modelo |
 | `teamId` | No | Equipo abierto en la aplicación; entero positivo |
 
 **Qué equipo se usa:**
@@ -90,10 +91,13 @@ El frontend **no calcula cifras**: dibuja lo que recibe.
 |---|---|
 | `400` | Cuerpo inválido o campo fuera de regla (detalle en `errors`) |
 | `401` | Sin token o token inválido |
-| `403` | La cuenta no está activa |
+| `403` | La cuenta no está activa (el mensaje del `403` se muestra tal cual) |
 | `404` | La conversación no existe o es de otro usuario |
-| `429` | Se superó el límite de uso |
-| `503` | El proveedor de IA no responde o la IA está desactivada |
+| `429` | Se superó el límite de mensajes por persona («Alcanzaste el límite de mensajes. Espera un minuto») **o** el proveedor de IA agotó su cupo aun tras los reintentos («El proveedor de IA recibió demasiadas consultas. Espera unos segundos e inténtalo de nuevo») |
+| `503` | El proveedor de IA no responde o está desactivado («El asistente de IA no está disponible. Intenta más tarde»), o el asistente está saturado («El asistente está atendiendo muchas consultas. Intenta de nuevo en unos segundos») |
+| `504` | El mensaje superó el tiempo total (75 s, configurable): «El asistente tardó demasiado en responder. Intenta con una pregunta más concreta.» No se hacen más llamadas al proveedor |
+
+Todos los errores usan el cuerpo `{ "message": "…", "errors": {} }`.
 
 **Enrutamiento por rol:** el router solo recibe los agentes permitidos para el rol del usuario; además, el código y
 cada tool vuelven a comprobar el rol. Una consulta propia de otro rol **no** es un error HTTP. Cuando ningún agente
@@ -109,9 +113,42 @@ puede armar, el chat sigue sin él.
 **Medición:** por cada llamada al modelo se registra el paso (`router`, `agent`, `conversation` o `navigation`), el
 agente, los tokens de entrada y salida si el proveedor los informa, el tiempo y si falló. Nunca el texto.
 
-**Memoria (pendiente, F2.3):** cada mensaje se atiende por separado. `conversationId` se genera o se devuelve tal
-cual, y el `404` de conversación ajena todavía no existe. Si el agente pregunta de qué equipo se trata, hay que
+**Historial:** cada intercambio (mensaje y respuesta completa) se guarda por persona en `conversacion_agente` y
+`mensaje_agente`; la respuesta estructurada completa queda en `payload` para volver a dibujar tarjetas, gráficos y
+navegación. Se guarda solo cuando el mensaje se respondió con éxito. Al modelo (router, agentes y navegación) se envían
+los últimos 10 turnos de la conversación, con un tope de 6000 caracteres (se descartan primero los más antiguos). Las
+conversaciones que solo existían en el navegador no se migran. Si el agente pregunta de qué equipo se trata, hay que
 repetir la solicitud completa con su nombre.
+
+**Tiempo y concurrencia:** cada mensaje tiene un tiempo total (`kodikalab.agent.deadline`, 75 s) que cubre router,
+rondas de tools y reintentos; se comprueba antes de cada llamada al modelo. Además de los 10 mensajes por persona y
+minuto hay un tope global de mensajes simultáneos (`kodikalab.agent.max-concurrent`, 8): al llenarse responde `503`.
+El agente `info` responde «¿Cómo uso KodikaLab?» con una guía estática de la plataforma por rol
+(`prompts/platform.md`); no hay agentes `teams` ni `actions`.
+
+### 3.1 Historial: formas JSON
+
+`GET /agent/conversations` (`page` desde 0; `size` de 1 a 50):
+
+```json
+{ "content": [ { "id": "7f2c…", "title": "¿Qué es una cola…", "createdAt": "2026-11-29T19:00:00-05:00",
+                 "updatedAt": "2026-11-29T19:05:00-05:00" } ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1 }
+```
+
+`GET /agent/conversations/{id}`:
+
+```json
+{ "id": "7f2c…", "title": "…", "createdAt": "…", "updatedAt": "…",
+  "messages": [
+    { "id": 1, "role": "USER", "content": "Hola", "createdAt": "…" },
+    { "id": 2, "role": "ASSISTANT", "content": "Hola…", "createdAt": "…",
+      "response": { "conversationId": "7f2c…", "agent": "general", "message": "Hola…" } } ] }
+```
+
+`response` (solo en `ASSISTANT`) es la misma respuesta de `POST /agent/chat`. `PATCH` recibe `{ "title": "…" }` (1 a 120
+caracteres, `400` si está vacío) y devuelve el resumen (`id`, `title`, `createdAt`, `updatedAt`). Un `id` ajeno,
+inexistente o que no es UUID responde `404` `{ "message": "La conversación no existe" }`.
 
 ### Recomendación de problemas para un coach (US-16)
 
@@ -194,21 +231,22 @@ mensaje fijo en español. El backend no envía rutas: las conoce el frontend.
 |---|---|---|---|
 | `HOME` | Inicio | Ambos | `/coach/inicio` / `/inicio` |
 | `GROUPS` | Grupos | Ambos | `/grupos` |
-| `RANKING` | Ranking | Ambos | `/coach/ranking` / `/ranking` |
-| `PROFILE` | Perfil | Ambos | `/coach/perfil` / `/perfil` |
-| `ASSIGNED_PROBLEMS` | Problemas asignados | Ambos | `/coach/problemas-asignados` / `/practicante/problemas-asignados` |
+| `RANKING` | Ranking | Practicante | `/ranking` |
+| `PROFILE` | Mi perfil | Ambos | `/coach/perfil` / `/perfil` |
+| `ASSIGNED_PROBLEMS` | Problemas | Ambos | `/coach/problemas-asignados` / `/practicante/problemas-asignados` |
 | `CONTESTS` | Concursos | Ambos | `/coach/concursos` / `/concursos` |
 | `LAST_CHART` | Último gráfico | Ambos | Solo el chat |
 | `CREATE_GROUP` | Crear grupo | Coach | `/coach/grupos/crear` |
-| `GROUP_REQUESTS` | Solicitudes de grupos | Coach | `/coach/grupos/solicitudes` |
+| `OFFICIAL_RESULTS` | Resultados oficiales | Coach | `/coach/competencias` |
+| `GROUP_REQUESTS` | Solicitudes | Coach | `/coach/grupos/solicitudes` |
 | `ASSIGN_PROBLEMS` | Asignar problemas | Coach | `/coach/asignar-problema` |
 | `PERFORMANCE` | Rendimiento | Coach | `/coach/rendimiento` |
 | `HOME_PENDING_REQUESTS` | Solicitudes pendientes | Coach | `/coach/inicio#problemas` |
 | `HOME_WEAK_TOPICS` | Temas por reforzar | Coach | `/coach/inicio#progreso` |
-| `HOME_MY_TEAMS` | Mis equipos | Coach | `/coach/inicio#grupos` |
+| `HOME_MY_TEAMS` | Mis grupos | Coach | `/coach/inicio#grupos` |
 | `HOME_UPCOMING_CONTESTS` | Próximas competencias | Coach | `/coach/inicio#competencias` |
-| `PROGRESS` | Progreso | Practicante | `/progreso` |
-| `RESOURCES` | Recursos | Practicante | `/recursos` |
+| `PROGRESS` | Progreso por tema | Practicante | `/progreso` |
+| `RESOURCES` | Recursos | Ambos | `/recursos` (la página todavía no es funcional) |
 | `HOME_RECOMMENDED` | Problemas recomendados | Practicante | `/inicio#problemas` |
 | `HOME_PROGRESS` | Mi progreso en Inicio | Practicante | `/inicio#progreso` |
 | `HOME_MY_GROUPS` | Mis grupos | Practicante | `/inicio#grupos` |
@@ -218,7 +256,8 @@ nombre queda fuera de alcance.
 
 ### Protecciones
 
-10 mensajes por usuario y minuto; como máximo 5 llamadas a tools por mensaje; 30 s y 1 reintento por llamada al
+10 mensajes por usuario y minuto; tope global de mensajes simultáneos; 75 s en total por mensaje; como máximo 5
+llamadas a tools por mensaje; 30 s por llamada al proveedor, que reintenta un `429` esperando lo que indique el
 proveedor; un error inesperado de una tool no se envía al modelo.
 
 ## 4. `POST /agent/voice`
@@ -285,8 +324,9 @@ respuestas en streaming), debe propagar el contexto de seguridad.
 | `UserContextBuilder` y registro de tokens y tiempos (`ModelCallLog`) | Funcionando |
 | `POST /agent/chat`, router, catálogo, protecciones | Funcionando |
 | Agente de conversación `general` | Funcionando |
-| Agentes `teams`, `actions`, `info`; resumen de US-17 | Declarados o pendientes |
-| Memoria y conversaciones, confirmaciones, RAG, voz, traducción de mensajes | Pendientes |
+| Agente `info` (guía estática de la plataforma) | Funcionando |
+| Historial de conversaciones, tiempo total y tope de concurrencia | Funcionando |
+| Resumen de US-17, confirmaciones, RAG, voz, traducción de mensajes | Pendientes |
 
 `ProblemInfo` y `ToolOutcome` no estaban en la lista de 28 clases de DOC.05: la estructura de KodikaLab tendrá
 30, salvo que el equipo decida otra cosa.

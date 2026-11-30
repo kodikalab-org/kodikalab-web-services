@@ -27,10 +27,9 @@ class AgentPromptsTests {
     @Test
     void theCatalogAgentsAreTheOnesCoveredHere() {
         var catalog = new AgentCatalog();
-        assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.teamsAgent().name(),
-                catalog.actionsAgent().name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
+        assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
                 catalog.practiceAgent(mock(PracticeTools.class)).name(), catalog.navigationAgent().name()))
-                .containsExactly("insights", "teams", "actions", "info", "general", "practice", "navigation");
+                .containsExactly("insights", "info", "general", "practice", "navigation");
     }
 
     @Test
@@ -43,7 +42,7 @@ class AgentPromptsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"insights", "teams", "actions", "info", "general", "practice", "navigation"})
+    @ValueSource(strings = {"insights", "info", "general", "practice", "navigation"})
     void everyAgentStatesItsSpecialtyHowItWorksAndItsLimits(String agent) throws IOException {
         assertThat(prompt(agent)).contains("## Especialidad", "## Cómo trabajar", "## Límites");
     }
@@ -67,7 +66,7 @@ class AgentPromptsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"teams", "actions", "info", "general", "navigation"})
+    @ValueSource(strings = {"info", "general", "navigation", "platform"})
     void agentsWithoutToolsDoNotNameAny(String agent) throws IOException {
         assertThat(TOOL_NAME.matcher(prompt(agent)).find()).isFalse();
     }
@@ -79,14 +78,32 @@ class AgentPromptsTests {
     }
 
     @Test
-    void theConversationalAgentMayUseOnlyASmallMarkdownSubset() throws IOException {
-        assertThat(prompt("general")).contains("Markdown", "**negrita**", "bloques de código", "No uses HTML")
-                .doesNotContain("Usa texto simple");
+    void theAnswerStyleMatchesTheMarkdownTheScreenRenders() throws IOException {
+        assertThat(prompt("general")).contains("Markdown", "**negrita**", "bloques de código", "No uses HTML",
+                "tablas", "encabezados", "enlaces").doesNotContain("Usa texto simple", "No uses HTML, tablas");
+        assertThat(prompt("common")).contains("Markdown").doesNotContain("máximo de tres frases",
+                "máximo de tres", "texto simple");
+        assertThat(prompt("general")).contains("Codeforces").doesNotContain("pantallas de KodikaLab");
     }
 
     @Test
-    void insightsDoesNotAskForAnAnswerItCannotRemember() throws IOException {
-        assertThat(prompt("insights")).doesNotContain("pregúntale cuáles le convienen")
-                .contains("No recuerdas mensajes anteriores");
+    void thePlatformGuideDescribesOnlyExistingFeaturesPerRole() throws IOException {
+        assertThat(prompt("platform")).contains("Si la persona es coach", "Si la persona es practicante",
+                        "Resultados oficiales", "Recursos", "todavía no es funcional")
+                .doesNotContain("Seguimiento de grupos");
+    }
+
+    @Test
+    void theRouterNeverOffersAnAgentThatCannotWork() {
+        var catalog = new AgentCatalog();
+        assertThat(catalog.insightsAgent(mock(InsightTools.class)).description())
+                .doesNotContain("resumen de preparación");
+        assertThat(catalog.infoAgent().description()).containsIgnoringCase("cómo usar");
+    }
+
+    @Test
+    void insightsKnowsItReceivesTheRecentMessages() throws IOException {
+        assertThat(prompt("insights")).doesNotContain("pregúntale cuáles le convienen", "No recuerdas mensajes")
+                .contains("Recibes los últimos mensajes");
     }
 }

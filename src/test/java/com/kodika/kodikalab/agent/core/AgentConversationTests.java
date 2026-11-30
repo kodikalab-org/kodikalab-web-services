@@ -64,6 +64,7 @@ class AgentConversationTests {
                 new AgentDefinition("insights", "Team performance", Set.of(Role.COACH), false,
                         List.of(new SampleTools())),
                 new AgentDefinition("teams", "Search training groups", Set.of(Role.PRACTICANTE), false, List.of()),
+                new AgentDefinition("info", "How to use the platform", both, true, List.of()),
                 new AgentDefinition(AgentService.CONVERSATION_AGENT, "Conversation", both, false, List.of()));
         service = new AgentService(currentUser, new RoutingWorkflow(), agents, models, clients,
                 new AgentRateLimiter(Clock.systemUTC()), new NavigationWorkflow(),
@@ -92,6 +93,16 @@ class AgentConversationTests {
         assertThat(chat("Busco un grupo los sábados").agent()).isEqualTo("general");
         assertThat(conversationPrompt().getSystemMessage().getText())
                 .contains("Search training groups", "todavía no está disponible para realizarse");
+    }
+
+    @Test
+    void howToUseThePlatformIsAnsweredWithTheStaticGuideInsteadOfAnUnavailableNotice() {
+        modelAnswers("{\"agent\":\"info\"}", "Puedes ver tu progreso en Progreso por tema.");
+
+        assertThat(chat("¿Cómo uso KodikaLab?").agent()).isEqualTo("general");
+        assertThat(conversationPrompt().getSystemMessage().getText())
+                .contains("Guía de KodikaLab", "Si la persona es practicante", "La persona es practicante")
+                .doesNotContain("todavía no está disponible para realizarse");
     }
 
     @Test
