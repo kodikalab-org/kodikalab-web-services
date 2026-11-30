@@ -3,6 +3,7 @@ package com.kodika.kodikalab.architecture;
 import com.kodika.kodikalab.analytics.TeamRankingSnapshot;
 import com.kodika.kodikalab.competitions.category.Category;
 import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccess;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblem;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolution;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResult;
@@ -65,14 +66,16 @@ class RuntimeBoundaryTests {
                         ProblemResolution.class.getName(), Category.class.getName(), Problem.class.getName(),
                         Topic.class.getName(), ProblemTopic.class.getName(), Material.class.getName(),
                         TeamRankingSnapshot.class.getName(), OfficialResult.class.getName(),
-                        AgentConversation.class.getName(), AgentMessage.class.getName());
+                        AgentConversation.class.getName(), AgentMessage.class.getName(),
+                        CompetitionAccess.class.getName());
         assertThat(context.getBeansOfType(JpaRepository.class).keySet())
                 .containsExactlyInAnyOrder("userRepository", "practitionerProfileRepository",
                         "coachProfileRepository", "studyGroupRepository", "groupMembershipRepository",
                         "competitionRepository", "competitionProblemRepository", "problemResolutionRepository",
                         "categoryRepository", "problemRepository", "topicRepository", "problemTopicRepository",
                         "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository",
-                        "agentConversationRepository", "agentMessageRepository");
+                        "agentConversationRepository", "agentMessageRepository",
+                        "competitionAccessRepository");
         assertThat(context.containsBean("legacyAuthController")).isFalse();
         assertThat(context.containsBean("legacyAuthService")).isFalse();
     }
@@ -92,6 +95,7 @@ class RuntimeBoundaryTests {
                         "/competitions/{competitionId}/official-result", "/competitions/teams/{teamId}/official-results",
                         "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions",
                         "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions/codeforces",
+                        "/competitions/{competitionId}/access",
                         "/analytics/teams/{teamId}/progress/me", "/analytics/teams/{teamId}/progress/me/topics",
                         "/teams", "/teams", "/teams/me", "/teams/{id}/join", "/teams/join-by-code", "/teams/{id}/memberships",
                         "/teams/{id}/memberships/{memberId}", "/teams/{id}/draft", "/teams/{id}/publish",

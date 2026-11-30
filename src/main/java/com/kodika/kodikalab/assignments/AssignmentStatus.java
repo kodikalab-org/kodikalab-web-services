@@ -10,5 +10,7 @@ public enum AssignmentStatus {
     SIN_INTENTOS,
     EN_PROGRESO,
     PENDIENTE,
-    RESUELTO
+    RESUELTO,
+    /** Solo en la clasificación: intentos posteriores al congelamiento que el espectador no puede ver. */
+    FROZEN
 }

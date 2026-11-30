@@ -7,6 +7,8 @@ import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
 import com.kodika.kodikalab.competitions.competition.CompetitionValidationException;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResultValidationException;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessController;
 import java.util.Map;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -17,9 +19,14 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = CompetitionController.class)
+@RestControllerAdvice(assignableTypes = {CompetitionController.class, CompetitionAccessController.class})
 public class CompetitionExceptionHandler {
-    public record ErrorResponse(String message, Map<String, String> errors) {
+    /** {@code code} solo se envía cuando el error tiene un código estable (por ejemplo CONTEST_KEY_REQUIRED). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ErrorResponse(String message, Map<String, String> errors, String code) {
+        public ErrorResponse(String message, Map<String, String> errors) {
+            this(message, errors, null);
+        }
     }
 
     @ExceptionHandler(OfficialResultValidationException.class)

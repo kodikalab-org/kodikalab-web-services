@@ -1,5 +1,6 @@
 package com.kodika.kodikalab.assignments;
 
+import com.kodika.kodikalab.competitions.competitionaccess.ContestKeyRequiredException;
 import com.kodika.kodikalab.assignments.dto.AssignedProblemResponse;
 import com.kodika.kodikalab.assignments.dto.AssignedProblemsQuery;
 import com.kodika.kodikalab.common.exception.FieldValidationException;
@@ -7,6 +8,7 @@ import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
 import com.kodika.kodikalab.competitions.competition.CompetitionAccessType;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.competitions.competition.CompetitionStatus;
 import com.kodika.kodikalab.competitions.competition.PenaltyRule;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemService;
@@ -61,6 +63,7 @@ class AssignedProblemsServiceTests {
     ProblemService problems;
     ProblemTopicService topics;
     ProblemResolutionService resolutions;
+    CompetitionAccessService access;
     AssignedProblemsService service;
     User practitioner;
     AssignmentView cp1;
@@ -76,8 +79,9 @@ class AssignedProblemsServiceTests {
         problems = mock(ProblemService.class);
         topics = mock(ProblemTopicService.class);
         resolutions = mock(ProblemResolutionService.class);
+        access = mock(CompetitionAccessService.class);
         service = new AssignedProblemsServiceImpl(resolver, groups, memberships, competitionProblems, problems, topics,
-                resolutions);
+                resolutions, access);
 
         practitioner = user(20, Role.PRACTICANTE, UserStatus.ACTIVO);
         when(resolver.currentUser()).thenReturn(practitioner);
@@ -440,5 +444,50 @@ class AssignedProblemsServiceTests {
         user.setRole(role);
         user.setStatus(status);
         return user;
+    }
+
+    // ---- competencias privadas (clave)
+
+    private AssignmentView privateView() {
+        return new AssignmentView(4, 14, "A", 100, "#FF0000", DAY1, 7, 1, "Privada", CompetitionStatus.EN_CURSO,
+                DAY1, DAY1.plusHours(5), 300, PenaltyRule.ICPC_20_MIN, 60, CompetitionAccessType.PRIVADO_PASS);
+    }
+
+    @Test
+    void aPrivateContestWithoutAGrantIsHiddenFromThePractitionersList() {
+        when(competitionProblems.findViewsByTeamId(1)).thenReturn(List.of(cp1, privateView()));
+        org.mockito.Mockito.doReturn(List.of(summary(11, "Alfa", "800", "CF-A"))).when(problems).findSummariesByIds(any());
+
+        var response = service.list(query(null, null, null, null, null, null, null, null));
+
+        assertThat(ids(response.items())).containsExactly(1);
+    }
+
+    @Test
+    void aPrivateContestWithAGrantIsListed() {
+        when(competitionProblems.findViewsByTeamId(1)).thenReturn(List.of(cp1, privateView()));
+        when(access.grantedCompetitionIds(practitioner)).thenReturn(java.util.Set.of(7));
+        org.mockito.Mockito.doReturn(List.of(summary(11, "Alfa", "800", "CF-A"), summary(14, "Privado", "800", "CF-P")))
+                .when(problems).findSummariesByIds(any());
+
+        var response = service.list(query(null, null, null, null, null, null, null, null));
+
+        assertThat(ids(response.items())).containsExactlyInAnyOrder(1, 4);
+    }
+
+    @Test
+    void askingForALockedContestExplicitlyRequiresTheKey() {
+        when(competitionProblems.findViewsByTeamId(1)).thenReturn(List.of(cp1, privateView()));
+
+        assertThatThrownBy(() -> service.list(query(7, null, null, null, null, null, null, null)))
+                .isInstanceOf(ContestKeyRequiredException.class);
+    }
+
+    @Test
+    void theDetailOfALockedAssignmentRequiresTheKey() {
+        when(competitionProblems.findViewById(4)).thenReturn(Optional.of(privateView()));
+        org.mockito.Mockito.doThrow(new ContestKeyRequiredException()).when(access).requireAccess(7, practitioner);
+
+        assertThatThrownBy(() -> service.detail(4)).isInstanceOf(ContestKeyRequiredException.class);
     }
 }

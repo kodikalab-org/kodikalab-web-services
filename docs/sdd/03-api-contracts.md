@@ -1122,6 +1122,22 @@ válido, `403` cuenta no activa, practicante sin membresía `ACTIVO` o coach de 
 membresía `ACTIVO` de ese equipo. Es la clasificación estilo Codeforces de un solo concurso; el ranking acumulado del
 equipo sigue en `GET /api/analytics/teams/{teamId}/standings`.
 
+Campos añadidos (aditivos): `problems[].balloonColor` (color guardado o paleta por posición), `rows[].cells[].firstSolve`
+(primer aceptado del problema; los empates al minuto lo comparten) y `rows[].cells[].result = FROZEN`. Congelamiento: mientras
+la competencia no esté `FINALIZADA` y la hora sea >= `endsAt - scoreboardFreezeMinutes`, quien no es el dueño de la fila ni el
+coach ve los intentos posteriores como `FROZEN` (cuenta de `attempts` visible; sin `minutes` ni veredicto) y las posiciones se
+calculan solo con datos previos. Se añaden `frozen`, `freezeStartsAt` y `liveView` (falso cuando el espectador ve datos recortados).
+
+### Competencias privadas (`PRIVADO_PASS`)
+
+`POST /api/competitions/{competitionId}/access` con `{"accessKey": "..."}`. Un practicante `ACTIVO` del grupo la envía una vez y
+queda registrada en `competencia_acceso` (idempotente). `200 {"competitionId": 7, "hasAccess": true}`; clave incorrecta `403`
+con `"code": "CONTEST_KEY_INVALID"`; clave vacía `400`; no integrante `403`. El coach responsable no necesita clave.
+Sin concesión, un practicante recibe `403` con `"code": "CONTEST_KEY_REQUIRED"` en la clasificación, el detalle de un problema
+asignado, `GET /problems/assigned?competitionId=` y el registro/verificación de resoluciones; el listado general de problemas
+asignados oculta esa competencia. `GET /api/competitions?teamId=` añade `requiresKey` y `hasAccess` a cada competencia. Creación:
+`status` solo admite `PROGRAMADA` (`400` si no) y el grupo debe estar `ACTIVO` (`409`).
+
 ```json
 {
   "competitionId": 5,
@@ -1214,7 +1230,7 @@ declarado cuenta igual en el ranking (US-11) y en el reporte de temas (US-12) ha
 registro verificado. Rechaza otro
 `ACCEPTED` para la misma membresía/asignación sin modificar los intentos anteriores. Otros equipos o
 competencias conservan registros independientes. Mientras la competencia está `PROGRAMADA` responde `409` (el coach
-debe iniciarla con `PATCH /competitions/{competitionId}/status`); durante `EN_CURSO` y después de `FINALIZADA` se permite.
+debe iniciarla con `PATCH /competitions/{competitionId}/status`) y también cuando está `FINALIZADA` (`409`); solo se permite durante `EN_CURSO`. La importación de Codeforces cuenta únicamente los envíos con `startsAt <= hora <= endsAt`.
 
 GET devuelve `200` con `teamId`, `membershipId`, `userId` y `acceptedProblems`: problemas distintos aceptados
 del practicante en ese equipo, según US-11. Sin actividad, el conteo es cero. POST recalcula ese avance antes

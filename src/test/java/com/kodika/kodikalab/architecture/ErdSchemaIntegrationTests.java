@@ -140,6 +140,9 @@ class ErdSchemaIntegrationTests {
                 col("id", "bigint", null, NOT_NULL), col("conversacion_id", UUID_TYPE, null, NOT_NULL),
                 col("rol", VARCHAR, 20, NOT_NULL), col("contenido", "text", null, NOT_NULL),
                 col("payload", "text", null, NULL), col("creado_en", TIMESTAMPTZ, null, NOT_NULL)));
+        ERD.put("competencia_acceso", List.of(
+                col("id", INT, null, NOT_NULL), col("competencia_id", INT, null, NOT_NULL),
+                col("usuario_id", INT, null, NOT_NULL), col("concedido_en", TIMESTAMPTZ, null, NOT_NULL)));
     }
 
     /** Relaciones visibles del ERD: tabla.columna -> tabla_referenciada.columna. */
@@ -161,7 +164,9 @@ class ErdSchemaIntegrationTests {
             "ranking_equipo_actual.grupo_id -> grupo_estudio.id",
             "resultado_oficial_competencia.competencia_id -> competencia.id",
             "conversacion_agente.usuario_id -> usuario.id",
-            "mensaje_agente.conversacion_id -> conversacion_agente.id");
+            "mensaje_agente.conversacion_id -> conversacion_agente.id",
+            "competencia_acceso.competencia_id -> competencia.id",
+            "competencia_acceso.usuario_id -> usuario.id");
 
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(System.getenv("ERD_TEST_DB_URL"),
@@ -246,7 +251,7 @@ class ErdSchemaIntegrationTests {
         assertThat(primaryKey("ranking_equipo_actual")).containsExactly("grupo_id");
         for (String table : List.of("grupo_estudio", "practicante_grupo", "competencia", "competencia_problema",
                 "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia",
-                "conversacion_agente", "mensaje_agente")) {
+                "conversacion_agente", "mensaje_agente", "competencia_acceso")) {
             assertThat(primaryKey(table)).as("PK de %s", table).containsExactly("id");
         }
     }
@@ -270,7 +275,8 @@ class ErdSchemaIntegrationTests {
                 "competencia_problema(competencia_id,orden_letra)",
                 "tema(nombre)",
                 "categoria(idgrupo)",
-                "resultado_oficial_competencia(competencia_id)");
+                "resultado_oficial_competencia(competencia_id)",
+                "competencia_acceso(competencia_id,usuario_id)");
     }
 
     private List<String> primaryKey(String table) {

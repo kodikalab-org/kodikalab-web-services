@@ -1,5 +1,6 @@
 package com.kodika.kodikalab.competitions.problemresolution;
 
+import com.kodika.kodikalab.competitions.competitionaccess.ContestKeyRequiredException;
 import com.kodika.kodikalab.common.exception.BadRequestException;
 import com.kodika.kodikalab.common.exception.ConflictException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
@@ -7,6 +8,7 @@ import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
 import com.kodika.kodikalab.competitions.competition.Competition;
 import com.kodika.kodikalab.competitions.competition.CompetitionStatus;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblem;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemRepository;
 import com.kodika.kodikalab.competitions.problemresolution.dto.ManualResolutionRequest;
@@ -46,6 +48,7 @@ class ManualResolutionServiceTests {
     StudyGroupService groups;
     CurrentUserResolver resolver;
     ProblemResolutionService service;
+    CompetitionAccessService access;
     User user;
     GroupMembership membership;
     CompetitionProblem assignment;
@@ -58,7 +61,8 @@ class ManualResolutionServiceTests {
         memberships = mock(GroupMembershipService.class);
         groups = mock(StudyGroupService.class);
         resolver = mock(CurrentUserResolver.class);
-        service = new ProblemResolutionServiceImpl(repository, assignments, memberships, groups, resolver);
+        access = mock(CompetitionAccessService.class);
+        service = new ProblemResolutionServiceImpl(repository, assignments, memberships, groups, resolver, access);
         user = new User();
         user.setId(10);
         user.setRole(Role.PRACTICANTE);
@@ -76,7 +80,7 @@ class ManualResolutionServiceTests {
         Competition competition = new Competition();
         competition.setId(30);
         competition.setGroup(group);
-        competition.setStatus(CompetitionStatus.FINALIZADA);
+        competition.setStatus(CompetitionStatus.EN_CURSO);
         Problem problem = new Problem();
         problem.setId(40);
         assignment = new CompetitionProblem();
@@ -125,12 +129,22 @@ class ManualResolutionServiceTests {
     }
 
     @ParameterizedTest
-    @EnumSource(value = CompetitionStatus.class, names = {"EN_CURSO", "FINALIZADA"})
-    void competitionThatStartedOrFinishedAcceptsTheRegistration(CompetitionStatus status) {
+    @EnumSource(value = CompetitionStatus.class, names = {"EN_CURSO"})
+    void competitionInProgressAcceptsTheRegistration(CompetitionStatus status) {
         assignment.getCompetition().setStatus(status);
 
         assertThat(service.registerManualAccepted(1, 50, request).verdict()).isEqualTo(Verdict.ACCEPTED);
         verify(repository).saveAndFlush(any());
+    }
+
+    @Test
+    void finishedCompetitionRejectsTheRegistrationAndWritesNothing() {
+        assignment.getCompetition().setStatus(CompetitionStatus.FINALIZADA);
+
+        assertThatThrownBy(() -> service.registerManualAccepted(1, 50, request))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("ya finalizó");
+        verify(repository, never()).existsByMembershipIdAndCompetitionProblemIdAndVerdict(any(), any(), any());
+        verify(repository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -164,7 +178,7 @@ class ManualResolutionServiceTests {
         Competition secondCompetition = new Competition();
         secondCompetition.setId(31);
         secondCompetition.setGroup(assignment.getCompetition().getGroup());
-        secondCompetition.setStatus(CompetitionStatus.FINALIZADA);
+        secondCompetition.setStatus(CompetitionStatus.EN_CURSO);
         second.setCompetition(secondCompetition);
         second.setProblem(assignment.getProblem());
         when(assignments.findById(51)).thenReturn(Optional.of(second));
@@ -295,5 +309,15 @@ class ManualResolutionServiceTests {
         when(repository.findResolutionsByTeamId(1)).thenReturn(rows);
         assertThat(service.findResolutionsByTeamId(1)).isSameAs(rows);
         verifyNoInteractions(resolver, memberships, groups, assignments);
+    }
+
+    @Test
+    void aLockedContestRejectsTheRegistrationAndWritesNothing() {
+        org.mockito.Mockito.doThrow(new ContestKeyRequiredException()).when(access)
+                .requireAccess(assignment.getCompetition(), user);
+
+        assertThatThrownBy(() -> service.registerManualAccepted(1, 50, request))
+                .isInstanceOf(ContestKeyRequiredException.class);
+        verify(repository, never()).saveAndFlush(any());
     }
 }
