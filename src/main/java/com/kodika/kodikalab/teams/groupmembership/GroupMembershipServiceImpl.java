@@ -103,7 +103,10 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
         PractitionerProfile practitioner = practitionerProfileService
                 .requirePractitionerProfile(user.getId());
 
-        StudyGroup group = groupLookup.get();
+        StudyGroup identified = groupLookup.get();
+        // Todos los ingresos al grupo serializan el conteo y la incorporación dentro de la misma transacción.
+        StudyGroup group = groupRepository.findForUpdate(identified.getId())
+                .orElseThrow(() -> new NotFoundException("El grupo solicitado no existe"));
         Integer groupId = group.getId();
 
         if (group.getStatus() == GroupStatus.BORRADOR) {
@@ -209,7 +212,7 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
             throw new BadRequestException("La decisión es obligatoria");
         }
 
-        StudyGroup group = groupRepository.findById(groupId)
+        StudyGroup group = groupRepository.findForUpdate(groupId)
                 .orElseThrow(() -> new NotFoundException(
                         "El grupo no existe"
                 ));
