@@ -755,6 +755,69 @@ class AssignmentsIntegrationTests {
                 .andExpect(status().isNotFound());
     }
 
+    // ---- congelamiento del marcador en el ranking del grupo
+
+    @Test
+    void groupRankingHidesWhatOthersSolvedDuringTheFreezeButNotTheViewersOwnOrTheCoachs() throws Exception {
+        int problem = createProblem("Congelada ranking", "CSES-FRZ", null);
+        String starts = java.time.OffsetDateTime.now().minusHours(2).toString();
+        String ends = java.time.OffsetDateTime.now().plusMinutes(30).toString();
+        int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"Congelada\",\"scoreboardFreezeMinutes\":60,\"startsAt\":\"" + starts
+                + "\",\"endsAt\":\"" + ends + "\"}").andExpect(status().isCreated())), "$.id");
+        int assignment = JsonPath.read(body(assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]")
+                .andExpect(status().isCreated())), "$.assigned[0].competitionProblemId");
+        changeStatus(coachSession, competitionId, "EN_CURSO").andExpect(status().isOk());
+        String other = login(secondMember);
+
+        resolve(memberSession, assignment, "{\"language\":\"Java\"}").andExpect(status().isCreated());
+
+        // Congelado: otro practicante no ve el aceptado; el dueño y el coach sí.
+        assertThat(accepted(rankingBody(other), member.id())).isZero();
+        assertThat(accepted(rankingBody(memberSession), member.id())).isEqualTo(1);
+        assertThat(accepted(rankingBody(coachSession), member.id())).isEqualTo(1);
+
+        // Al finalizar la competencia todo es visible.
+        changeStatus(coachSession, competitionId, "FINALIZADA").andExpect(status().isOk());
+        assertThat(accepted(rankingBody(other), member.id())).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentValidationsOfTheSameKeyStoreASingleGrant() throws Exception {
+        int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"Clave concurrente\",\"accessType\":\"PRIVADO_PASS\","
+                + "\"accessKey\":\"k-123\",\"startsAt\":\"2026-12-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2026-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                futures.add(executor.submit(() -> statusOf(send("/api/competitions/" + competitionId + "/access",
+                        memberSession, "{\"accessKey\":\"k-123\"}"))));
+            }
+            for (Future<Integer> future : futures) {
+                assertThat(future.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM competencia_acceso WHERE competencia_id = ? AND usuario_id = ?",
+                Integer.class, competitionId, member.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT clave_acceso FROM competencia WHERE id = ?", String.class,
+                competitionId)).startsWith("$2");
+    }
+
+    private String rankingBody(String session) throws Exception {
+        return body(mvc.perform(get("/api/analytics/teams/" + teamId + "/standings").contextPath("/api")
+                .with(Bearer.of(session))).andExpect(status().isOk()));
+    }
+
+    private static int accepted(String ranking, int userId) {
+        List<Integer> values = JsonPath.read(ranking, "$.members[?(@.userId==" + userId + ")].acceptedProblems");
+        return values.isEmpty() ? 0 : values.get(0);
+    }
+
     // ---- utilidades
 
     private ResultActions changeStatus(String session, int competitionId, String state) throws Exception {

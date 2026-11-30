@@ -10,7 +10,7 @@ import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.competitions.competition.CompetitionService;
 import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
-import com.kodika.kodikalab.competitions.competition.CompetitionStatus;
+import com.kodika.kodikalab.competitions.competition.ScoreboardFreeze;
 import com.kodika.kodikalab.competitions.competition.PenaltyRule;
 import com.kodika.kodikalab.competitions.competition.dto.CompetitionDetail;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemService;
@@ -137,9 +137,9 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
                         .computeIfAbsent(attempt.competitionProblemId(), id -> new ArrayList<>()).add(attempt));
 
         boolean icpc = competition.penaltyRule() != PenaltyRule.IOI_POINTS;
-        OffsetDateTime freezeStart = freezeStart(competition);
-        boolean frozen = freezeStart != null && competition.status() != CompetitionStatus.FINALIZADA
-                && !OffsetDateTime.now(clock).isBefore(freezeStart);
+        OffsetDateTime freezeStart = ScoreboardFreeze.start(competition.endsAt(),
+                competition.scoreboardFreezeMinutes());
+        boolean frozen = ScoreboardFreeze.inForce(competition.status(), freezeStart, OffsetDateTime.now(clock));
         boolean coach = user.getRole() == Role.COACH;
         List<Standing> standings = new ArrayList<>();
         for (GroupMemberData member : members) {
@@ -152,15 +152,6 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
                 competition.status(), competition.penaltyRule(), competition.startsAt(), competition.endsAt(),
                 problems, rank(markFirstSolves(standings, assignments.size()), icpc), frozen, freezeStart,
                 !frozen || coach);
-    }
-
-    /** Instante desde el que se congela el tablero, o {@code null} si la competencia no congela. */
-    private static OffsetDateTime freezeStart(CompetitionDetail competition) {
-        Integer minutes = competition.scoreboardFreezeMinutes();
-        if (minutes == null || minutes <= 0 || competition.endsAt() == null) {
-            return null;
-        }
-        return competition.endsAt().minusMinutes(minutes);
     }
 
     /** Marca el primer aceptado de cada problema entre todas las filas; los empatados al minuto lo comparten. */
@@ -277,7 +268,7 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
             return evaluate(assignment, attempts, startsAt);
         }
         List<CompetitionAttempt> before = attempts.stream()
-                .filter(attempt -> attempt.submittedAt() == null || attempt.submittedAt().isBefore(freezeStart))
+                .filter(attempt -> !ScoreboardFreeze.hides(attempt.submittedAt(), freezeStart))
                 .toList();
         Evaluated evaluated = evaluate(assignment, before, startsAt);
         if (evaluated.cell().result() != AssignmentStatus.RESUELTO && before.size() < attempts.size()) {

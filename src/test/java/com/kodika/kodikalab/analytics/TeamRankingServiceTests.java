@@ -211,4 +211,55 @@ class TeamRankingServiceTests {
                                          int problemId, Verdict verdict) {
         return new TeamResolutionData(id, membershipId, 1, competitionProblemId, 20, 1, problemId, verdict);
     }
+
+    // ---- congelamiento del marcador
+
+    private static final java.time.OffsetDateTime NOW = java.time.OffsetDateTime.parse("2026-11-30T12:00:00Z");
+
+    private TeamResolutionData frozenResolution(int id, int membershipId, int problemId,
+                                                com.kodika.kodikalab.competitions.competition.CompetitionStatus status,
+                                                java.time.OffsetDateTime submittedAt) {
+        return new TeamResolutionData(id, membershipId, 1, problemId, 20, 1, problemId, Verdict.ACCEPTED, submittedAt,
+                status, NOW.plusMinutes(30), 60);
+    }
+
+    private TeamRankingService clocked() {
+        return new TeamRankingService(currentUser, teams, memberships, resolutions, new RankingService(),
+                java.time.Clock.fixed(NOW.toInstant(), java.time.ZoneOffset.UTC));
+    }
+
+    @Test
+    void duringTheFreezeAPractitionerDoesNotCountWhatOthersSolvedSinceItButKeepsHisOwn() {
+        var running = com.kodika.kodikalab.competitions.competition.CompetitionStatus.EN_CURSO;
+        when(resolutions.findResolutionsByTeamId(1)).thenReturn(List.of(
+                frozenResolution(1, 1, 100, running, NOW.minusMinutes(5)),   // propia, congelada: se ve
+                frozenResolution(2, 2, 101, running, NOW.minusMinutes(5)),   // ajena, congelada: se oculta
+                frozenResolution(3, 2, 102, running, NOW.minusMinutes(40)))); // ajena, anterior: se ve
+
+        var members = clocked().getRanking(1).members();
+
+        assertThat(members).filteredOn(m -> m.userId() == 10).extracting("acceptedProblems").containsExactly(1);
+        assertThat(members).filteredOn(m -> m.userId() == 11).extracting("acceptedProblems").containsExactly(1);
+    }
+
+    @Test
+    void theCoachAndFinishedContestsSeeEverything() {
+        var running = com.kodika.kodikalab.competitions.competition.CompetitionStatus.EN_CURSO;
+        var finished = com.kodika.kodikalab.competitions.competition.CompetitionStatus.FINALIZADA;
+        when(resolutions.findResolutionsByTeamId(1)).thenReturn(List.of(
+                frozenResolution(2, 2, 101, running, NOW.minusMinutes(5))));
+        assertThat(clocked().getRanking(1).members()).noneMatch(m -> m.acceptedProblems() > 0);
+
+        when(resolutions.findResolutionsByTeamId(1)).thenReturn(List.of(
+                frozenResolution(2, 2, 101, finished, NOW.minusMinutes(5))));
+        assertThat(clocked().getRanking(1).members()).filteredOn(m -> m.userId() == 11)
+                .extracting("acceptedProblems").containsExactly(1);
+
+        requester.setId(20);
+        requester.setRole(Role.COACH);
+        when(resolutions.findResolutionsByTeamId(1)).thenReturn(List.of(
+                frozenResolution(2, 2, 101, running, NOW.minusMinutes(5))));
+        assertThat(clocked().getRanking(1).members()).filteredOn(m -> m.userId() == 11)
+                .extracting("acceptedProblems").containsExactly(1);
+    }
 }

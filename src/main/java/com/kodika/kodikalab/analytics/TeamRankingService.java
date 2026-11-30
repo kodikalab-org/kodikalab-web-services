@@ -17,9 +17,14 @@ import com.kodika.kodikalab.teams.studygroup.dto.StudyGroupSummary;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
+import com.kodika.kodikalab.competitions.competition.ScoreboardFreeze;
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,15 +36,25 @@ public class TeamRankingService {
     private final GroupMembershipService membershipService;
     private final ProblemResolutionService resolutionService;
     private final RankingService rankingService;
+    private final Clock clock;
 
+    @Autowired
     public TeamRankingService(CurrentUserResolver currentUserResolver, StudyGroupService studyGroupService,
                               GroupMembershipService membershipService, ProblemResolutionService resolutionService,
                               RankingService rankingService) {
+        this(currentUserResolver, studyGroupService, membershipService, resolutionService, rankingService,
+                Clock.systemUTC());
+    }
+
+    TeamRankingService(CurrentUserResolver currentUserResolver, StudyGroupService studyGroupService,
+                       GroupMembershipService membershipService, ProblemResolutionService resolutionService,
+                       RankingService rankingService, Clock clock) {
         this.currentUserResolver = currentUserResolver;
         this.studyGroupService = studyGroupService;
         this.membershipService = membershipService;
         this.resolutionService = resolutionService;
         this.rankingService = rankingService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -48,7 +63,7 @@ public class TeamRankingService {
         List<RankingMemberData> rankingMembers = members.stream().map(member -> member == null ? null
                 : new RankingMemberData(member.membershipId(), member.teamId(), member.userId(), member.fullName(),
                         member.status() == null ? null : member.status().name())).toList();
-        List<RankingResolutionData> resolutions = rankingResolutions(teamId);
+        List<RankingResolutionData> resolutions = rankingResolutions(teamId, members);
         return rankingService.calculate(teamId, rankingMembers, resolutions);
     }
 
@@ -93,7 +108,21 @@ public class TeamRankingService {
                 && member.status() == MembershipStatus.ACTIVO);
     }
 
-    private List<RankingResolutionData> rankingResolutions(Integer teamId) {
+    /**
+     * Mismo criterio de visibilidad que la clasificación del concurso: un practicante no cuenta lo que otros
+     * integrantes enviaron desde el congelamiento de una competencia no finalizada. El coach y las resoluciones del
+     * propio practicante se ven en vivo.
+     */
+    private List<RankingResolutionData> rankingResolutions(Integer teamId, List<GroupMemberData> members) {
+        User viewer = currentUserResolver.currentUser();
+        boolean hideFrozen = viewer.getRole() != Role.COACH;
+        Map<Integer, Integer> userByMembership = new HashMap<>();
+        for (GroupMemberData member : members) {
+            if (member != null) {
+                userByMembership.put(member.membershipId(), member.userId());
+            }
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
         List<TeamResolutionData> resolutions = resolutionService.findResolutionsByTeamId(teamId);
         if (resolutions == null) {
             throw invalid("resolutions", "La información de resoluciones no está disponible");
@@ -109,6 +138,14 @@ public class TeamRankingService {
             requirePositiveId(resolution.competitionId(), field + ".competitionId");
             if (!teamId.equals(resolution.membershipTeamId()) || !teamId.equals(resolution.competitionTeamId())) {
                 throw invalid(field + ".teamId", "La membresía y la competencia deben pertenecer al equipo consultado");
+            }
+            if (hideFrozen && !viewer.getId().equals(userByMembership.get(resolution.membershipId()))) {
+                OffsetDateTime freezeStart = ScoreboardFreeze.start(resolution.competitionEndsAt(),
+                        resolution.scoreboardFreezeMinutes());
+                if (ScoreboardFreeze.inForce(resolution.competitionStatus(), freezeStart, now)
+                        && ScoreboardFreeze.hides(resolution.submittedAt(), freezeStart)) {
+                    continue;
+                }
             }
             result.add(new RankingResolutionData(resolution.resolutionId(), resolution.competitionTeamId(),
                     resolution.membershipId(), resolution.problemId(),
