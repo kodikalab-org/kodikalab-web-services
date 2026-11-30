@@ -142,7 +142,7 @@ class AgentLiveTests {
 
     private static List<AgentDefinition> agents(InsightTools tools) {
         var catalog = new AgentCatalog();
-        return List.of(catalog.insightsAgent(tools), catalog.teamsAgent(), catalog.actionsAgent(), catalog.infoAgent(),
+        return List.of(catalog.insightsAgent(tools), catalog.teamsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.TeamsTools.class)), catalog.actionsAgent(), catalog.infoAgent(),
                 catalog.generalAgent(), catalog.practiceAgent(mock(PracticeTools.class)), catalog.navigationAgent());
     }
 }

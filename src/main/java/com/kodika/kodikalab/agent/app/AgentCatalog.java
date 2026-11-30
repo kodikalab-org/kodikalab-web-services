@@ -2,6 +2,7 @@ package com.kodika.kodikalab.agent.app;
 
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.app.tools.PracticeTools;
+import com.kodika.kodikalab.agent.app.tools.TeamsTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
 import com.kodika.kodikalab.agent.core.AgentService;
 import com.kodika.kodikalab.users.Role;
@@ -27,10 +28,10 @@ public class AgentCatalog {
     }
 
     @Bean
-    public AgentDefinition teamsAgent() {
+    public AgentDefinition teamsAgent(TeamsTools tools) {
         return new AgentDefinition("teams",
                 "Buscar grupos de entrenamiento según disponibilidad, nivel y preferencias.",
-                Set.of(Role.PRACTICANTE), false, List.of());
+                Set.of(Role.PRACTICANTE), false, List.of(tools));
     }
 
     @Bean

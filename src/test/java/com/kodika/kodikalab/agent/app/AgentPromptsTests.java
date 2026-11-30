@@ -27,7 +27,7 @@ class AgentPromptsTests {
     @Test
     void theCatalogAgentsAreTheOnesCoveredHere() {
         var catalog = new AgentCatalog();
-        assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.teamsAgent().name(),
+        assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.teamsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.TeamsTools.class)).name(),
                 catalog.actionsAgent().name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
                 catalog.practiceAgent(mock(PracticeTools.class)).name(), catalog.navigationAgent().name()))
                 .containsExactly("insights", "teams", "actions", "info", "general", "practice", "navigation");
@@ -67,9 +67,14 @@ class AgentPromptsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"teams", "actions", "info", "general", "navigation"})
+    @ValueSource(strings = {"actions", "info", "general", "navigation"})
     void agentsWithoutToolsDoNotNameAny(String agent) throws IOException {
         assertThat(TOOL_NAME.matcher(prompt(agent)).find()).isFalse();
+    }
+
+    @Test
+    void teamsNamesExactlyItsSearchTool() throws IOException {
+        assertNamesExactly("teams", com.kodika.kodikalab.agent.app.tools.TeamsTools.class);
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.kodika.kodikalab.agent.core;
 
 import com.kodika.kodikalab.agent.app.context.UserContextBuilder;
+import com.kodika.kodikalab.agent.app.context.TeamSearchContext;
 import com.kodika.kodikalab.agent.app.dto.AgentResponse;
 import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
@@ -39,7 +40,7 @@ import org.springframework.stereotype.Service;
  * Orquesta un mensaje: comprueba la cuenta y el límite, pide al router el agente, valida el rol en código y ejecuta el
  * agente con sus tools. Se ejecuta en el hilo de la petición, así que las tools ven la sesión actual.
  * <p>
- * Todavía no guarda memoria (F2.3): cada mensaje se atiende por separado.
+ * Solo US-15 conserva temporalmente criterios de búsqueda; no guarda un historial general.
  */
 @Service
 public class AgentService {
@@ -62,6 +63,7 @@ public class AgentService {
     /** Model for the agents that reason with tools; empty keeps the configured one. */
     private String reasoningModel = "";
     private String reasoningEffort = "";
+    private TeamSearchContext teamSearchContext;
 
     public AgentService(CurrentUserResolver currentUserResolver, RoutingWorkflow routing, List<AgentDefinition> agents,
                         ObjectProvider<ChatModel> chatModels, ObjectProvider<ChatClient.Builder> chatClients,
@@ -88,6 +90,11 @@ public class AgentService {
         this.reasoningEffort = effort.strip();
     }
 
+    @Autowired
+    void useTeamSearchContext(TeamSearchContext context) {
+        this.teamSearchContext = context;
+    }
+
     public AgentResponse chat(ChatRequest request) {
         User user = currentUserResolver.currentUser();
         if (user.getStatus() != UserStatus.ACTIVO) {
@@ -105,7 +112,11 @@ public class AgentService {
         // The router never sees another role's agents, so it cannot choose them and the prompt stays short.
         List<AgentDefinition> allowed = agents.stream().filter(candidate -> candidate.isAllowedFor(user.getRole()))
                 .toList();
-        AgentDefinition agent = fromProvider(() -> routing.route(model, request.message(), allowed).orElse(null));
+        boolean searchActive = user.getRole() == Role.PRACTICANTE && teamSearchContext != null
+                && teamSearchContext.find(user.getId(), conversationId).isPresent();
+        AgentDefinition agent = fromProvider(() -> (searchActive
+                ? routing.route(model, request.message(), allowed, true)
+                : routing.route(model, request.message(), allowed)).orElse(null));
         AgentDefinition conversation = allowed.stream()
                 .filter(candidate -> candidate.name().equals(CONVERSATION_AGENT))
                 .findFirst().orElse(null);
@@ -139,6 +150,9 @@ public class AgentService {
 
         Map<String, Object> toolContext = new HashMap<>();
         toolContext.put(ResponseData.CONTEXT_KEY, data);
+        if (agent.name().equals("teams")) {
+            toolContext.put(TeamSearchContext.CONVERSATION_KEY, conversationId);
+        }
         if (request.teamId() != null) {
             toolContext.put(ResponseData.TEAM_ID_KEY, request.teamId());
         }

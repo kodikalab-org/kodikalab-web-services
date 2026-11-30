@@ -38,7 +38,9 @@ class AgentWiringTests {
                     com.kodika.kodikalab.teams.groupmembership.GroupMembershipService.class)) {
                 register(context, service);
             }
-            context.register(AgentCatalog.class, InsightTools.class, PracticeTools.class, AgentService.class,
+            register(context, com.kodika.kodikalab.teams.studygroup.TeamSearchService.class);
+            context.register(com.kodika.kodikalab.agent.app.context.TeamSearchContext.class,
+                    com.kodika.kodikalab.agent.app.tools.TeamsTools.class, AgentCatalog.class, InsightTools.class, PracticeTools.class, AgentService.class,
                     RoutingWorkflow.class, NavigationWorkflow.class, UserContextBuilder.class,
                     AgentRateLimiter.class, PractitionerTrainingService.class, PracticeRecommendationService.class,
                     com.kodika.kodikalab.recommendations.CandidateSampler.class,
@@ -51,6 +53,15 @@ class AgentWiringTests {
             assertThat(context.getBeansOfType(AgentDefinition.class).values()).extracting(AgentDefinition::name)
                     .containsExactlyInAnyOrder("insights", "teams", "actions", "info", "general", "practice",
                             "navigation");
+            Object teamTools = context.getBean(com.kodika.kodikalab.agent.app.tools.TeamsTools.class);
+            for (AgentDefinition agent : context.getBeansOfType(AgentDefinition.class).values()) {
+                if (agent.name().equals("teams")) {
+                    assertThat(agent.tools()).containsExactly(teamTools);
+                    assertThat(agent.allowedRoles()).containsExactly(com.kodika.kodikalab.users.Role.PRACTICANTE);
+                } else {
+                    assertThat(agent.tools()).doesNotContain(teamTools);
+                }
+            }
         }
     }
 
