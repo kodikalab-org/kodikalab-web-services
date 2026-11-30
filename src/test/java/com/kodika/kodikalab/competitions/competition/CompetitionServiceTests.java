@@ -13,6 +13,7 @@ import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembershipService;
 import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
 import com.kodika.kodikalab.teams.groupmembership.dto.GroupMemberData;
+import com.kodika.kodikalab.teams.studygroup.GroupStatus;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
 import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
 import com.kodika.kodikalab.teams.studygroup.dto.StudyGroupSummary;
@@ -70,6 +71,12 @@ class CompetitionServiceTests {
         coach = user(10, Role.COACH, UserStatus.ACTIVO);
         when(resolver.currentUser()).thenReturn(coach);
         when(groups.findSummaryById(1)).thenReturn(Optional.of(new StudyGroupSummary(1, 10)));
+        when(entityManager.find(StudyGroup.class, 1)).thenAnswer(invocation -> {
+            StudyGroup group = new StudyGroup();
+            group.setId(1);
+            group.setStatus(GroupStatus.ACTIVO);
+            return group;
+        });
         when(entityManager.getReference(StudyGroup.class, 1)).thenAnswer(invocation -> {
             StudyGroup group = new StudyGroup();
             group.setId(1);
@@ -123,14 +130,38 @@ class CompetitionServiceTests {
     }
 
     @Test
-    void acceptsExplicitValuesIncludingFinishedCompetitionForPastEvents() {
+    void acceptsExplicitValuesAndAlwaysStoresAScheduledCompetition() {
         var response = service.create(request(1, "ICPC Regional", "Evento oficial", CompetitionAccessType.PUBLICO_GRUPO,
-                null, PenaltyRule.IOI_POINTS, 15, CompetitionStatus.FINALIZADA, START, END));
+                null, PenaltyRule.IOI_POINTS, 15, CompetitionStatus.PROGRAMADA, START, END));
 
         assertThat(response.penaltyRule()).isEqualTo(PenaltyRule.IOI_POINTS);
         assertThat(response.scoreboardFreezeMinutes()).isEqualTo(15);
-        assertThat(response.status()).isEqualTo(CompetitionStatus.FINALIZADA);
+        assertThat(response.status()).isEqualTo(CompetitionStatus.PROGRAMADA);
         assertThat(response.description()).isEqualTo("Evento oficial");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CompetitionStatus.class, names = {"EN_CURSO", "FINALIZADA"})
+    void rejectsAnInitialStatusOtherThanScheduled(CompetitionStatus status) {
+        assertThatThrownBy(() -> service.create(request(1, "ICPC Regional", null, null, null, null, null, status,
+                START, END))).isInstanceOfSatisfying(CompetitionValidationException.class,
+                exception -> assertThat(exception.getErrors()).containsKey("status"));
+        verify(repository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = GroupStatus.class, names = {"BORRADOR", "ARCHIVADO"})
+    void requiresAnActiveGroup(GroupStatus groupStatus) {
+        when(entityManager.find(StudyGroup.class, 1)).thenAnswer(invocation -> {
+            StudyGroup group = new StudyGroup();
+            group.setId(1);
+            group.setStatus(groupStatus);
+            return group;
+        });
+
+        assertThatThrownBy(() -> service.create(request(1, "Simulacro", null, null, null, null, null, null, START,
+                END))).isInstanceOf(ConflictException.class).hasMessageContaining("grupo debe estar activo");
+        verify(repository, never()).save(any());
     }
 
     @Test

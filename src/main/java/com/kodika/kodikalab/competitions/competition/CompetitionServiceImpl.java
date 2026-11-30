@@ -14,6 +14,7 @@ import com.kodika.kodikalab.competitions.competition.dto.CreateCompetitionReques
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembershipService;
 import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
+import com.kodika.kodikalab.teams.studygroup.GroupStatus;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
 import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
 import com.kodika.kodikalab.users.Role;
@@ -74,7 +75,15 @@ public class CompetitionServiceImpl implements CompetitionService {
             throw new ForbiddenException("No tiene autorización para crear competencias en este equipo");
         }
 
+        StudyGroup group = entityManager.find(StudyGroup.class, teamId);
+        if (group == null || group.getStatus() != GroupStatus.ACTIVO) {
+            throw new ConflictException("El grupo debe estar activo para crear competencias");
+        }
+
         Map<String, String> errors = new LinkedHashMap<>();
+        if (request.status() != null && request.status() != CompetitionStatus.PROGRAMADA) {
+            errors.put("status", "Una competencia nueva siempre se crea PROGRAMADA; el coach la inicia después");
+        }
         String name = request.eventName() == null ? "" : request.eventName().strip();
         if (name.isEmpty() || name.length() > 150) {
             errors.put("eventName", "El nombre es obligatorio y debe tener como máximo 150 caracteres");
@@ -141,7 +150,7 @@ public class CompetitionServiceImpl implements CompetitionService {
         competition.setPenaltyRule(request.penaltyRule() == null ? PenaltyRule.ICPC_20_MIN : request.penaltyRule());
         competition.setDurationMinutes((int) durationMinutes);
         competition.setScoreboardFreezeMinutes(freeze);
-        competition.setStatus(request.status() == null ? CompetitionStatus.PROGRAMADA : request.status());
+        competition.setStatus(CompetitionStatus.PROGRAMADA);
         competition.setStartsAt(request.startsAt());
         competition.setEndsAt(request.endsAt());
         return response(competitionRepository.save(competition), teamId);

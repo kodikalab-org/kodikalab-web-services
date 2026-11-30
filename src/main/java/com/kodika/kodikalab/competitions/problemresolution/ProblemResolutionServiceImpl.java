@@ -89,6 +89,9 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
             throw new ConflictException(
                     "La competencia aún no ha comenzado: el coach debe iniciarla antes de registrar resoluciones");
         }
+        if (assignment.getCompetition().getStatus() == CompetitionStatus.FINALIZADA) {
+            throw new ConflictException("La competencia ya finalizó: no se pueden registrar más resoluciones");
+        }
         if (assignment.getProblem().getSourcePlatform() == SourcePlatform.CODEFORCES) {
             throw new ConflictException(
                     "Los problemas de Codeforces no se registran a mano: usa \"Verificar en Codeforces\"");
@@ -130,11 +133,13 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
                 stored.put(resolution.getExternalSubmissionId(), resolution);
             }
         }
+        OffsetDateTime until = eligibility.assignment().getCompetition().getEndsAt();
         List<CodeforcesSubmission> matching = submissions.stream()
                 .filter(submission -> submission.id() != null
                         && Integer.valueOf(target.contestId()).equals(submission.contestId())
                         && target.index().equalsIgnoreCase(submission.index())
-                        && submission.creationTimeSeconds() >= target.since().toEpochSecond())
+                        && submission.creationTimeSeconds() >= target.since().toEpochSecond()
+                        && (until == null || submission.creationTimeSeconds() <= until.toEpochSecond()))
                 .sorted(Comparator.comparingLong(CodeforcesSubmission::creationTimeSeconds))
                 .toList();
         int imported = 0;
@@ -184,6 +189,9 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         if (competition.getStatus() == CompetitionStatus.PROGRAMADA) {
             throw new ConflictException(
                     "La competencia aún no ha comenzado: el coach debe iniciarla antes de verificar envíos");
+        }
+        if (competition.getStatus() == CompetitionStatus.FINALIZADA) {
+            throw new ConflictException("La competencia ya finalizó: no se pueden verificar más envíos");
         }
         var problem = eligibility.assignment().getProblem();
         if (problem.getSourcePlatform() != SourcePlatform.CODEFORCES) {

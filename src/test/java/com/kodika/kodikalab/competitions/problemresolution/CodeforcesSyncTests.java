@@ -127,6 +127,31 @@ class CodeforcesSyncTests {
     }
 
     @Test
+    void aFinishedCompetitionCannotBeVerifiedNorImported() {
+        competition.setStatus(CompetitionStatus.FINALIZADA);
+
+        assertThatThrownBy(() -> service.codeforcesTarget(1, 50))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("ya finalizó");
+        assertThatThrownBy(() -> service.saveCodeforcesSubmissions(1, 50, List.of(submission(1, 10, "OK", 65))))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("ya finalizó");
+        assertThat(stored).isEmpty();
+    }
+
+    @Test
+    void onlySubmissionsInsideTheContestWindowAreImported() {
+        competition.setEndsAt(START.plusMinutes(300));
+
+        var result = service.saveCodeforcesSubmissions(1, 50, List.of(
+                submission(1, -1, "OK", 65),        // antes del inicio
+                submission(2, 0, "WRONG_ANSWER", 3), // justo al inicio: cuenta
+                submission(3, 300, "OK", 65),        // justo al fin: cuenta
+                submission(4, 301, "OK", 65)));      // después del fin
+
+        assertThat(result.found()).isEqualTo(2);
+        assertThat(stored).extracting(ProblemResolution::getExternalSubmissionId).containsExactly(2L, 3L);
+    }
+
+    @Test
     void storesEverySubmissionOfThatProblemSinceTheStartWithItsRealResult() {
         var result = service.saveCodeforcesSubmissions(1, 50, List.of(
                 submission(2, 20, "OK", 65),
