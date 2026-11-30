@@ -36,6 +36,9 @@ public interface GroupMembershipService {
             String response
     );
 
+    // Hub: el integrante activo sale del grupo (RETIRADO) y libera su cupo
+    GroupMembership leave(Integer groupId);
+
     // Consulta de integrantes del equipo (ranking y reportes de analytics)
     List<GroupMemberData> findMembersByTeamId(Integer teamId);
 

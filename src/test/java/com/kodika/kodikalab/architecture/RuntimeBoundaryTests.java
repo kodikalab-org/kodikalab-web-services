@@ -96,6 +96,7 @@ class RuntimeBoundaryTests {
                         "/teams", "/teams", "/teams/me", "/teams/{id}/join", "/teams/join-by-code", "/teams/{id}/memberships",
                         "/teams/{id}/memberships/{memberId}", "/teams/{id}/draft", "/teams/{id}/publish",
                         "/teams/{id}/memberships/{memberId}/clarification",
+                        "/teams/{id}", "/teams/{id}/archive", "/teams/{id}/leave", "/teams/{id}/members",
                         "/problems", "/problems", "/problems/assign", "/problems/assigned",
                         "/problems/codeforces/import", "/problems/codeforces/search",
                         "/problems/assigned/{competitionProblemId}", "/agent/chat",
@@ -119,7 +120,7 @@ class RuntimeBoundaryTests {
 
         // GET /teams lista los grupos disponibles (US-04/US-05).
         mvc.perform(get("/api/teams").contextPath("/api").with(token)).andExpect(status().isOk());
-        for (String path : new String[]{"/teams/1/members", "/analytics/teams/1/topics"}) {
+        for (String path : new String[]{"/analytics/teams/1/topics"}) {
             mvc.perform(get("/api" + path).contextPath("/api").with(token)).andExpect(status().isNotFound());
         }
         // El catálogo y los problemas asignados (US-07/US-08) existen y exigen token: sin él, 401 y no 404.

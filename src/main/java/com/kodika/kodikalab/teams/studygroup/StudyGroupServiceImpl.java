@@ -7,6 +7,8 @@ import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.profiles.coach.CoachProfile;
 import com.kodika.kodikalab.profiles.coach.CoachProfileService;
+import com.kodika.kodikalab.teams.error.CodedConflictException;
+import com.kodika.kodikalab.teams.error.TeamsErrorCode;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembershipRepository;
 import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
 import com.kodika.kodikalab.teams.groupmembership.dto.MembershipCount;
@@ -16,6 +18,7 @@ import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -134,6 +137,84 @@ public class StudyGroupServiceImpl implements StudyGroupService {
         group.setStatus(GroupStatus.ACTIVO);
 
         return studyGroupRepository.save(group);
+    }
+
+    @Override
+    @Transactional
+    public StudyGroup updateGroup(Integer groupId, UpdateStudyGroupDraftRequest request) {
+
+        requireOwnedGroup(groupId);
+        // La fila se bloquea para que una aceptación simultánea no cuele un integrante bajo el nuevo cupo.
+        StudyGroup group = studyGroupRepository.findForUpdate(groupId)
+                .orElseThrow(() -> new NotFoundException("El grupo no existe"));
+
+        if (group.getStatus() == GroupStatus.BORRADOR) {
+            throw new ConflictException(
+                    "El grupo está en borrador: guarda los cambios con PATCH /teams/{id}/draft"
+            );
+        }
+
+        if (group.getStatus() == GroupStatus.ARCHIVADO) {
+            throw new ConflictException("No se puede editar un grupo archivado");
+        }
+
+        if (request.visibility() == GroupVisibility.ARCHIVADO) {
+            throw new BadRequestException(
+                    "No se puede guardar un grupo publicado con visibilidad ARCHIVADO"
+            );
+        }
+
+        applyFields(group, request);
+        // El grupo publicado debe seguir completo: nombre, nivel y cupo válidos.
+        validateReadyToPublish(group);
+
+        long activeMembers = membershipRepository.countByGroupIdAndStatus(
+                groupId, MembershipStatus.ACTIVO
+        );
+        if (group.getMaxCapacity() < activeMembers) {
+            throw new CodedConflictException(
+                    TeamsErrorCode.CAPACITY_BELOW_MEMBERS,
+                    "El cupo no puede ser menor que los integrantes activos (" + activeMembers + ")"
+            );
+        }
+
+        return studyGroupRepository.save(group);
+    }
+
+    @Override
+    @Transactional
+    public StudyGroup archiveGroup(Integer groupId) {
+
+        requireOwnedGroup(groupId);
+        StudyGroup group = studyGroupRepository.findForUpdate(groupId)
+                .orElseThrow(() -> new NotFoundException("El grupo no existe"));
+
+        if (group.getStatus() == GroupStatus.BORRADOR) {
+            throw new ConflictException("Solo se puede archivar un grupo publicado");
+        }
+
+        if (group.getStatus() == GroupStatus.ARCHIVADO) {
+            throw new ConflictException("El grupo ya está archivado");
+        }
+
+        group.setStatus(GroupStatus.ARCHIVADO);
+
+        return studyGroupRepository.save(group);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Integer, Long> countActiveMembers(Collection<Integer> groupIds) {
+        Map<Integer, Long> active = new HashMap<>();
+        if (groupIds.isEmpty()) {
+            return active;
+        }
+        for (MembershipCount count : membershipRepository.countActiveAndPendingByGroupIds(groupIds)) {
+            if (count.status() == MembershipStatus.ACTIVO) {
+                active.put(count.groupId(), count.total());
+            }
+        }
+        return active;
     }
 
     @Override
