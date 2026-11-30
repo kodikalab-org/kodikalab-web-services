@@ -24,6 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -45,6 +46,7 @@ class GroupHubIntegrationTests {
     @Autowired TestRestTemplate http;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
+    @Autowired JdbcTemplate jdbc;
 
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(
@@ -302,6 +304,54 @@ class GroupHubIntegrationTests {
                 .getStatusCode().value()).isEqualTo(409);
     }
 
+    @Test
+    void membersEndpointHidesWhatOthersSolvedDuringTheFreezeButNotTheViewersOwnOrTheCoachs() {
+        String coach = coachSession();
+        Integer groupId = createGroup(coach, "Hub congelado", "PUBLICO", 5);
+        User owner = account(Role.PRACTICANTE);
+        String ownerSession = practitionerSession(owner);
+        User other = account(Role.PRACTICANTE);
+        String otherSession = practitionerSession(other);
+        join(ownerSession, groupId);
+        join(otherSession, groupId);
+        Integer ownerMembership = jdbc.queryForObject(
+                "SELECT id FROM practicante_grupo WHERE grupo_id = ? AND practicante_id = ?", Integer.class,
+                groupId, owner.getId());
+        Integer problem = jdbc.queryForObject("""
+                INSERT INTO problema(titulo, url_problema, limite_tiempo_ms, limite_memoria_mb, plataforma_origen)
+                VALUES ('Congelado hub', ?, 1000, 256, 'CODEFORCES') RETURNING id
+                """, Integer.class, "https://judge.example/p/" + UUID.randomUUID());
+        Integer competition = jdbc.queryForObject("""
+                INSERT INTO competencia(grupo_id, nombre_evento, fecha_inicio, fecha_fin, estado,
+                    congelar_scoreboard_min)
+                VALUES (?, 'Congelada hub', now() - INTERVAL '2 hours', now() + INTERVAL '30 minutes',
+                    'EN_CURSO', 60) RETURNING id
+                """, Integer.class, groupId);
+        Integer assignment = jdbc.queryForObject("""
+                INSERT INTO competencia_problema(competencia_id, problema_id, orden_letra)
+                VALUES (?, ?, 'A') RETURNING id
+                """, Integer.class, competition, problem);
+        jdbc.update("""
+                INSERT INTO resolucion_problema(competencia_problema_id, practicante_grupo_id, veredicto,
+                    fecha_envio) VALUES (?, ?, 'ACCEPTED', now() - INTERVAL '10 minutes')
+                """, assignment, ownerMembership);
+
+        // Congelado: otro practicante no ve el aceptado; el dueño y el coach sí.
+        assertThat(acceptedOf(list("/teams/" + groupId + "/members", otherSession), owner.getId())).isZero();
+        assertThat(acceptedOf(list("/teams/" + groupId + "/members", ownerSession), owner.getId())).isEqualTo(1);
+        assertThat(acceptedOf(list("/teams/" + groupId + "/members", coach), owner.getId())).isEqualTo(1);
+
+        // Al finalizar la competencia el congelamiento deja de aplicar.
+        jdbc.update("UPDATE competencia SET estado = 'FINALIZADA' WHERE id = ?", competition);
+        assertThat(acceptedOf(list("/teams/" + groupId + "/members", otherSession), owner.getId())).isEqualTo(1);
+    }
+
+    private static int acceptedOf(ResponseEntity<List<Map<String, Object>>> response, Integer userId) {
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        return response.getBody().stream().filter(member -> userId.equals(member.get("userId"))).findFirst()
+                .map(member -> (Integer) member.get("acceptedProblems")).orElseThrow();
+    }
+
     // ---- helpers
 
     private ResponseEntity<List<Map<String, Object>>> list(String path, String session) {
@@ -369,7 +419,11 @@ class GroupHubIntegrationTests {
     }
 
     private String practitionerSession() {
-        String session = login(account(Role.PRACTICANTE));
+        return practitionerSession(account(Role.PRACTICANTE));
+    }
+
+    private String practitionerSession(User user) {
+        String session = login(user);
         var profile = exchange("/users/me", HttpMethod.PUT,
                 Map.of("codigoEstudiante", "T" + UUID.randomUUID().toString().substring(0, 8),
                         "carrera", "Ingenieria de Software", "cicloAcademico", 5,
