@@ -62,12 +62,12 @@ public class TeamSearchService {
                 continue;
             }
             List<String> differences = new ArrayList<>();
-            if (!criteria.anyAvailability()) compare("Disponibilidad", criteria.availability(), group.getSessionSchedule(), differences);
-            if (!criteria.anyLevel()) compare("Nivel", criteria.level(), group.getExpectedLevel(), differences);
+            if (!criteria.anyAvailability()) compare("Disponibilidad", criteria.availability(), group.getSessionSchedule(),
+                    TeamSearchMatcher.sameSchedule(criteria.availability(), group.getSessionSchedule()), differences);
+            if (!criteria.anyLevel()) compare("Nivel", criteria.level(), group.getExpectedLevel(),
+                    TeamSearchMatcher.sameLevel(criteria.level(), group.getExpectedLevel()), differences);
             for (String preference : criteria.preferences()) {
-                String wanted = TeamSearchCriteria.normalize(preference);
-                if (!wanted.equals(TeamSearchCriteria.normalize(group.getName()))
-                        && !wanted.equals(TeamSearchCriteria.normalize(group.getDescription()))) {
+                if (!TeamSearchMatcher.mentionsPreference(preference, group.getName(), group.getDescription())) {
                     differences.add("Preferencia no verificable con los datos del grupo: " + preference);
                 }
             }
@@ -78,11 +78,11 @@ public class TeamSearchService {
         return List.copyOf(result);
     }
 
-    private static void compare(String criterion, String wanted, String actual, List<String> differences) {
+    private static void compare(String criterion, String wanted, String actual, boolean matches, List<String> differences) {
         if (actual == null || actual.isBlank()) {
             differences.add(criterion + " no verificable: el grupo no tiene ese dato");
-        } else if (!TeamSearchCriteria.normalize(wanted).equals(TeamSearchCriteria.normalize(actual))) {
-            differences.add(criterion + " sin coincidencia textual verificable. Solicitado: " + wanted + "; grupo: " + actual);
+        } else if (!matches) {
+            differences.add(criterion + " sin coincidencia verificable. Solicitado: " + wanted + "; grupo: " + actual);
         }
     }
 

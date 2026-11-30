@@ -9,9 +9,6 @@ import java.util.Set;
 public record TeamSearchCriteria(String availability, String level, List<String> preferences) {
     private static final Set<String> UNCLEAR = Set.of("?", "depende", "normal", "flexible", "luego",
             "mas tarde", "no se", "ambiguo", "como yo", "mi nivel", "parecido", "adecuado");
-    private static final String AVAILABILITY_DETAIL = ".*\\b(lunes|martes|miercoles|jueves|viernes|sabado|sabados|domingo|domingos|"
-            + "manana|tarde|noche|semana|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|"
-            + "[0-9]{1,2}:[0-9]{2}|[0-9]{1,2}\\s*(am|pm|h))\\b.*";
 
     public TeamSearchCriteria {
         availability = clean(availability);
@@ -27,7 +24,7 @@ public record TeamSearchCriteria(String availability, String level, List<String>
         if (availability == null || availability.isEmpty()) {
             result.add("Indica tu disponibilidad o di explícitamente cualquier horario");
         } else if (UNCLEAR.contains(normalize(availability))
-                || (!anyAvailability() && !normalize(availability).matches(AVAILABILITY_DETAIL))) {
+                || (!anyAvailability() && !TeamSearchMatcher.hasScheduleDetail(availability))) {
             result.add("Aclara tu disponibilidad con días, horas o una franja concreta");
         }
         if (level == null || level.isEmpty()) {
