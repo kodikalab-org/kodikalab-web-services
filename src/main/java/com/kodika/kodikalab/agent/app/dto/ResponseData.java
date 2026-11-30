@@ -22,6 +22,7 @@ public final class ResponseData {
     private List<ProblemInfo> problems;
     private ChartData chart;
     private ActionInfo action;
+    private boolean actionPreparationStarted;
     private NavigationInfo navigation;
     private List<NavigationInfo> navigationOptions;
     /** Cards the model may choose among, by key. They are never serialized. */
@@ -68,6 +69,12 @@ public final class ResponseData {
             throw new IllegalStateException("There is already an action awaiting confirmation");
         }
         this.action = action;
+    }
+
+    public boolean beginActionPreparation() {
+        if (actionPreparationStarted) return false;
+        actionPreparationStarted = true;
+        return true;
     }
 
     public void setNavigation(NavigationInfo navigation) {

@@ -24,6 +24,11 @@ public class RoutingWorkflow {
 
     public Optional<AgentDefinition> route(ChatModel model, String message, List<AgentDefinition> agents,
                                            boolean teamSearchActive) {
+        return route(model, message, agents, teamSearchActive, false);
+    }
+
+    public Optional<AgentDefinition> route(ChatModel model, String message, List<AgentDefinition> agents,
+                                           boolean teamSearchActive, boolean actionActive) {
         var converter = new BeanOutputConverter<>(RouterDecision.class);
         String options = agents.stream().map(agent -> "- " + agent.name() + ": " + agent.description())
                 .collect(Collectors.joining("\n"));
@@ -35,6 +40,12 @@ public class RoutingWorkflow {
                     + "for continuations that supply or change availability, level or group preferences, or restart "
                     + "that search. This is ONLY a disambiguation hint: if the user changes topic, asks to navigate "
                     + "or asks another agent's function, choose that agent normally. Do not force teams.";
+        }
+        if (actionActive) {
+            instructions += "\nThere is an active US-19 action draft in this conversation. Choose actions for "
+                    + "continuations supplying or correcting group creation, joining, or official result parameters. "
+                    + "This is only a hint: preserve navigation, team search, practice and general conversation when "
+                    + "the user changes topic. A yes or confirmation message NEVER executes a write.";
         }
         String answer = ChatClient.create(model).prompt().advisors(new ModelCallLog("router", "router"))
                 .system(instructions).user(message).call().content();

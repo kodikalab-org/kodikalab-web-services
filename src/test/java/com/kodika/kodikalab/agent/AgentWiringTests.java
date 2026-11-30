@@ -39,6 +39,9 @@ class AgentWiringTests {
                 register(context, service);
             }
             register(context, com.kodika.kodikalab.teams.studygroup.TeamSearchService.class);
+            register(context, com.kodika.kodikalab.agent.app.actions.ActionService.class);
+            context.register(com.kodika.kodikalab.agent.app.tools.ActionsTools.class,
+                    com.kodika.kodikalab.agent.app.context.PendingActionStore.class);
             context.register(com.kodika.kodikalab.agent.app.context.TeamSearchContext.class,
                     com.kodika.kodikalab.agent.app.tools.TeamsTools.class, AgentCatalog.class, InsightTools.class, PracticeTools.class, AgentService.class,
                     RoutingWorkflow.class, NavigationWorkflow.class, UserContextBuilder.class,

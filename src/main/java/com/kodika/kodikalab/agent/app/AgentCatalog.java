@@ -3,6 +3,7 @@ package com.kodika.kodikalab.agent.app;
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.app.tools.PracticeTools;
 import com.kodika.kodikalab.agent.app.tools.TeamsTools;
+import com.kodika.kodikalab.agent.app.tools.ActionsTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
 import com.kodika.kodikalab.agent.core.AgentService;
 import com.kodika.kodikalab.users.Role;
@@ -35,10 +36,10 @@ public class AgentCatalog {
     }
 
     @Bean
-    public AgentDefinition actionsAgent() {
+    public AgentDefinition actionsAgent(ActionsTools tools) {
         return new AgentDefinition("actions",
                 "Ejecutar una acción en la plataforma: unirse a un grupo, crear un grupo o registrar un resultado.",
-                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of());
+                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of(tools));
     }
 
     @Bean

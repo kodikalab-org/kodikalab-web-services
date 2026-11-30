@@ -28,7 +28,7 @@ class AgentPromptsTests {
     void theCatalogAgentsAreTheOnesCoveredHere() {
         var catalog = new AgentCatalog();
         assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.teamsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.TeamsTools.class)).name(),
-                catalog.actionsAgent().name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
+                catalog.actionsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.ActionsTools.class)).name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
                 catalog.practiceAgent(mock(PracticeTools.class)).name(), catalog.navigationAgent().name()))
                 .containsExactly("insights", "teams", "actions", "info", "general", "practice", "navigation");
     }
