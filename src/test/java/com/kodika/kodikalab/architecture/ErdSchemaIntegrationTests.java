@@ -131,6 +131,9 @@ class ErdSchemaIntegrationTests {
                 col("posicion_final", INT, null, NULL), col("problemas_resueltos", INT, null, NULL),
                 col("estado", VARCHAR, 20, NOT_NULL), col("registrado_en", TIMESTAMPTZ, null, NOT_NULL),
                 col("confirmado_en", TIMESTAMPTZ, null, NULL)));
+        ERD.put("competencia_acceso", List.of(
+                col("id", INT, null, NOT_NULL), col("competencia_id", INT, null, NOT_NULL),
+                col("usuario_id", INT, null, NOT_NULL), col("concedido_en", TIMESTAMPTZ, null, NOT_NULL)));
     }
 
     /** Relaciones visibles del ERD: tabla.columna -> tabla_referenciada.columna. */
@@ -150,7 +153,9 @@ class ErdSchemaIntegrationTests {
             "problema_tema.tema_id -> tema.id",
             "categoria.idgrupo -> grupo_estudio.id",
             "ranking_equipo_actual.grupo_id -> grupo_estudio.id",
-            "resultado_oficial_competencia.competencia_id -> competencia.id");
+            "resultado_oficial_competencia.competencia_id -> competencia.id",
+            "competencia_acceso.competencia_id -> competencia.id",
+            "competencia_acceso.usuario_id -> usuario.id");
 
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(System.getenv("ERD_TEST_DB_URL"),
@@ -234,7 +239,8 @@ class ErdSchemaIntegrationTests {
         assertThat(primaryKey("categoria")).containsExactly("idcategoria");
         assertThat(primaryKey("ranking_equipo_actual")).containsExactly("grupo_id");
         for (String table : List.of("grupo_estudio", "practicante_grupo", "competencia", "competencia_problema",
-                "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia")) {
+                "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia",
+                "competencia_acceso")) {
             assertThat(primaryKey(table)).as("PK de %s", table).containsExactly("id");
         }
     }
@@ -258,7 +264,8 @@ class ErdSchemaIntegrationTests {
                 "competencia_problema(competencia_id,orden_letra)",
                 "tema(nombre)",
                 "categoria(idgrupo)",
-                "resultado_oficial_competencia(competencia_id)");
+                "resultado_oficial_competencia(competencia_id)",
+                "competencia_acceso(competencia_id,usuario_id)");
     }
 
     private List<String> primaryKey(String table) {

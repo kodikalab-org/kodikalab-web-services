@@ -47,7 +47,8 @@
       "t_problema_tema",
       "xqI0Y224rco0ts20q7sSH",
       "t_ranking_equipo_actual",
-      "t_resultado_oficial_competencia"
+      "t_resultado_oficial_competencia",
+      "t_competencia_acceso"
     ],
     "relationshipIds": [
       "rel_usr_coa",
@@ -65,7 +66,9 @@
       "_sV7OqJzssR3loW4PSNws",
       "xeaG--WQjGdCAeLxi0mYB",
       "rel_ret_grp",
-      "rel_cmp_roc"
+      "rel_cmp_roc",
+      "rel_cmp_acc",
+      "rel_usr_acc"
     ],
     "indexIds": [
       "ix_pg_unique",
@@ -643,6 +646,35 @@
           "y": -430,
           "zIndex": 25,
           "widthName": 172,
+          "widthComment": 546,
+          "color": ""
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "t_competencia_acceso": {
+        "id": "t_competencia_acceso",
+        "name": "competencia_acceso",
+        "comment": "Extensión aprobada: acceso concedido a una competencia PRIVADO_PASS tras validar su clave; única por (competencia, usuario).",
+        "columnIds": [
+          "c_acc_id",
+          "c_acc_cid",
+          "c_acc_uid",
+          "c_acc_con"
+        ],
+        "seqColumnIds": [
+          "c_acc_id",
+          "c_acc_cid",
+          "c_acc_uid",
+          "c_acc_con"
+        ],
+        "ui": {
+          "x": 2400.591,
+          "y": -430,
+          "zIndex": 26,
+          "widthName": 160,
           "widthComment": 546,
           "color": ""
         },
@@ -2981,6 +3013,87 @@
           "createAt": 1793735106996
         }
       }
+,
+      "c_acc_id": {
+        "id": "c_acc_id",
+        "tableId": "t_competencia_acceso",
+        "name": "id",
+        "comment": "PK",
+        "dataType": "SERIAL",
+        "default": "",
+        "options": 11,
+        "ui": {
+          "keys": 1,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_acc_cid": {
+        "id": "c_acc_cid",
+        "tableId": "t_competencia_acceso",
+        "name": "competencia_id",
+        "comment": "FK a competencia.id; UNIQUE(competencia_id, usuario_id)",
+        "dataType": "INT",
+        "default": "",
+        "options": 12,
+        "ui": {
+          "keys": 2,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_acc_uid": {
+        "id": "c_acc_uid",
+        "tableId": "t_competencia_acceso",
+        "name": "usuario_id",
+        "comment": "FK a usuario.id",
+        "dataType": "INT",
+        "default": "",
+        "options": 12,
+        "ui": {
+          "keys": 2,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_acc_con": {
+        "id": "c_acc_con",
+        "tableId": "t_competencia_acceso",
+        "name": "concedido_en",
+        "comment": "Momento en que el usuario validó la clave",
+        "dataType": "TIMESTAMP WITH TIME ZONE",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 0,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      }
     },
     "relationshipEntities": {
       "rel_usr_coa": {
@@ -3575,6 +3688,67 @@
             "c_roc_cid"
           ],
           "x": 2100.591,
+          "y": -110,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      }
+,
+      "rel_cmp_acc": {
+        "id": "rel_cmp_acc",
+        "identification": false,
+        "relationshipType": 4,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_competencia",
+          "columnIds": [
+            "c_cmp_id"
+          ],
+          "x": 2400.591,
+          "y": -62.0075,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_competencia_acceso",
+          "columnIds": [
+            "c_acc_cid"
+          ],
+          "x": 2400.591,
+          "y": -110,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "rel_usr_acc": {
+        "id": "rel_usr_acc",
+        "identification": false,
+        "relationshipType": 4,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_usuario",
+          "columnIds": [
+            "c_usr_id"
+          ],
+          "x": 2400.591,
+          "y": -62.0075,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_competencia_acceso",
+          "columnIds": [
+            "c_acc_uid"
+          ],
+          "x": 2400.591,
           "y": -110,
           "direction": 8
         },

@@ -3,6 +3,7 @@ package com.kodika.kodikalab.architecture;
 import com.kodika.kodikalab.analytics.TeamRankingSnapshot;
 import com.kodika.kodikalab.competitions.category.Category;
 import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccess;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblem;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolution;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResult;
@@ -62,13 +63,15 @@ class RuntimeBoundaryTests {
                         Competition.class.getName(), CompetitionProblem.class.getName(),
                         ProblemResolution.class.getName(), Category.class.getName(), Problem.class.getName(),
                         Topic.class.getName(), ProblemTopic.class.getName(), Material.class.getName(),
-                        TeamRankingSnapshot.class.getName(), OfficialResult.class.getName());
+                        TeamRankingSnapshot.class.getName(), OfficialResult.class.getName(),
+                        CompetitionAccess.class.getName());
         assertThat(context.getBeansOfType(JpaRepository.class).keySet())
                 .containsExactlyInAnyOrder("userRepository", "practitionerProfileRepository",
                         "coachProfileRepository", "studyGroupRepository", "groupMembershipRepository",
                         "competitionRepository", "competitionProblemRepository", "problemResolutionRepository",
                         "categoryRepository", "problemRepository", "topicRepository", "problemTopicRepository",
-                        "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository");
+                        "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository",
+                        "competitionAccessRepository");
         assertThat(context.containsBean("legacyAuthController")).isFalse();
         assertThat(context.containsBean("legacyAuthService")).isFalse();
     }

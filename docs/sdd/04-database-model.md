@@ -117,6 +117,7 @@ Todas las tablas visibles del ERD tienen entidad JPA. `usuario`, `coach` y `prac
 | `Categoria` | `competitions` | 1:1 con `grupo_estudio`; engloba únicamente al grupo |
 | `ranking_equipo_actual` | `analytics` | Extensión aprobada US-11: último ranking válido; PK y FK a `grupo_estudio` |
 | `resultado_oficial_competencia` | `competitions` | Extensión aprobada US-13: resultado oficial; 1:1 con `competencia` |
+| `competencia_acceso` | `competitions` | Extensión aprobada: acceso concedido a una competencia `PRIVADO_PASS` tras validar su clave; UNIQUE(`competencia_id`, `usuario_id`); script `migracion_acceso_concurso.sql` |
 
 `analytics` deriva métricas de estas tablas. `assignments` conserva su capacidad funcional, pero el ERD no define las antiguas tablas genéricas de asignaciones; su integración debe revisarse sobre competencias/problemas. `ai` permanece como capacidad funcional sin tablas propias documentadas en esta versión.
 
