@@ -57,7 +57,10 @@ public class TeamsTools {
         }
         var matches = service.search(criteria);
         ResponseData.from(context).setTeams(matches.stream().map(match -> new TeamMatchInfo(match.group().groupId(),
-                match.group().name(), match.group().expectedLevel(), match.group().sessionSchedule(), match.differences())).toList());
+                match.group().name(), match.group().expectedLevel(), match.group().sessionSchedule(),
+                match.group().maxCapacity(), match.group().activeMembers(),
+                match.group().maxCapacity() != null && match.group().activeMembers() >= match.group().maxCapacity(),
+                match.differences())).toList());
         if (matches.isEmpty()) return ToolOutcome.of(ToolOutcome.Status.OK, "No hay grupos elegibles; no se relajaron permisos, cupos ni membresías");
         boolean exact = matches.getFirst().differences().isEmpty();
         return ToolOutcome.of(ToolOutcome.Status.OK, exact

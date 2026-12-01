@@ -9,6 +9,8 @@ import com.kodika.kodikalab.common.exception.FieldValidationException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.competitions.competition.CompetitionService;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
+import com.kodika.kodikalab.competitions.competition.ScoreboardFreeze;
 import com.kodika.kodikalab.competitions.competition.PenaltyRule;
 import com.kodika.kodikalab.competitions.competition.dto.CompetitionDetail;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemService;
@@ -27,6 +29,7 @@ import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -37,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,12 +57,30 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
     private final CompetitionProblemService competitionProblemService;
     private final ProblemService problemService;
     private final ProblemResolutionService resolutionService;
+    private final Clock clock;
+    private final CompetitionAccessService accessService;
 
+    /** Colores de globo por defecto, por orden de letra, cuando la asignación no guarda uno. */
+    static final List<String> DEFAULT_BALLOON_COLORS = List.of("#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA",
+            "#FB8C00", "#00ACC1", "#6D4C41", "#EC407A", "#7CB342", "#3949AB", "#546E7A");
+
+    @Autowired
     public CompetitionStandingsServiceImpl(CurrentUserResolver currentUserResolver,
                                            CompetitionService competitionService, StudyGroupService groupService,
                                            GroupMembershipService membershipService,
                                            CompetitionProblemService competitionProblemService,
-                                           ProblemService problemService, ProblemResolutionService resolutionService) {
+                                           ProblemService problemService, ProblemResolutionService resolutionService,
+                                           CompetitionAccessService accessService) {
+        this(currentUserResolver, competitionService, groupService, membershipService, competitionProblemService,
+                problemService, resolutionService, accessService, Clock.systemUTC());
+    }
+
+    CompetitionStandingsServiceImpl(CurrentUserResolver currentUserResolver,
+                                           CompetitionService competitionService, StudyGroupService groupService,
+                                           GroupMembershipService membershipService,
+                                           CompetitionProblemService competitionProblemService,
+                                           ProblemService problemService, ProblemResolutionService resolutionService,
+                                           CompetitionAccessService accessService, Clock clock) {
         this.currentUserResolver = currentUserResolver;
         this.competitionService = competitionService;
         this.groupService = groupService;
@@ -66,6 +88,8 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
         this.competitionProblemService = competitionProblemService;
         this.problemService = problemService;
         this.resolutionService = resolutionService;
+        this.clock = clock;
+        this.accessService = accessService;
     }
 
     /** Fila aún sin posición: el resultado de un integrante en cada problema y sus totales. */
@@ -91,6 +115,7 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
             throw new ConflictException("La información del equipo de la competencia está incompleta");
         }
         List<GroupMemberData> members = authorize(user, teamId);
+        accessService.requireAccess(competitionId, user);
 
         List<AssignmentData> assignments = competitionProblemService.findByCompetitionId(competitionId).stream()
                 .sorted((left, right) -> AssignedProblemsServiceImpl.compareLetters(left.letter(), right.letter()))
@@ -112,14 +137,49 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
                         .computeIfAbsent(attempt.competitionProblemId(), id -> new ArrayList<>()).add(attempt));
 
         boolean icpc = competition.penaltyRule() != PenaltyRule.IOI_POINTS;
+        OffsetDateTime freezeStart = ScoreboardFreeze.start(competition.endsAt(),
+                competition.scoreboardFreezeMinutes());
+        boolean frozen = ScoreboardFreeze.inForce(competition.status(), freezeStart, OffsetDateTime.now(clock));
+        boolean coach = user.getRole() == Role.COACH;
         List<Standing> standings = new ArrayList<>();
         for (GroupMemberData member : members) {
+            // El coach y el dueño de la fila ven siempre lo real; los demás, solo lo anterior al congelamiento.
+            boolean live = !frozen || coach || user.getId().equals(member.userId());
             standings.add(standing(member, assignments, attempts.getOrDefault(member.membershipId(), Map.of()),
-                    competition.startsAt(), icpc));
+                    competition.startsAt(), icpc, live ? null : freezeStart));
         }
         return new CompetitionStandingsResponse(competition.id(), teamId, competition.eventName(),
                 competition.status(), competition.penaltyRule(), competition.startsAt(), competition.endsAt(),
-                problems, rank(standings, icpc));
+                problems, rank(markFirstSolves(standings, assignments.size()), icpc), frozen, freezeStart,
+                !frozen || coach);
+    }
+
+    /** Marca el primer aceptado de cada problema entre todas las filas; los empatados al minuto lo comparten. */
+    private static List<Standing> markFirstSolves(List<Standing> standings, int problemCount) {
+        Integer[] earliest = new Integer[problemCount];
+        for (Standing standing : standings) {
+            for (int index = 0; index < problemCount; index++) {
+                Cell cell = standing.cells().get(index);
+                if (cell.result() == AssignmentStatus.RESUELTO && cell.minutes() != null
+                        && (earliest[index] == null || cell.minutes() < earliest[index])) {
+                    earliest[index] = cell.minutes();
+                }
+            }
+        }
+        List<Standing> marked = new ArrayList<>();
+        for (Standing standing : standings) {
+            List<Cell> cells = new ArrayList<>();
+            for (int index = 0; index < problemCount; index++) {
+                Cell cell = standing.cells().get(index);
+                boolean first = cell.result() == AssignmentStatus.RESUELTO && cell.minutes() != null
+                        && cell.minutes().equals(earliest[index]);
+                cells.add(new Cell(cell.competitionProblemId(), cell.letter(), cell.result(), cell.attempts(),
+                        cell.minutes(), first));
+            }
+            marked.add(new Standing(standing.member(), cells, standing.solved(), standing.score(),
+                    standing.penaltyMinutes()));
+        }
+        return marked;
     }
 
     private User activeUser() {
@@ -163,21 +223,30 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
                         + " referencia un problema que no está en el catálogo");
             }
             problems.add(new ProblemInfo(assignment.competitionProblemId(), assignment.letter(), summary.title(),
-                    assignment.score()));
+                    assignment.score(), balloonColor(assignment, problems.size())));
         }
         return problems;
     }
 
+    private static String balloonColor(AssignmentData assignment, int position) {
+        String stored = assignment.balloonColor();
+        if (stored != null && !stored.isBlank()) {
+            return stored.strip();
+        }
+        return DEFAULT_BALLOON_COLORS.get(position % DEFAULT_BALLOON_COLORS.size());
+    }
+
     private static Standing standing(GroupMemberData member, List<AssignmentData> assignments,
                                      Map<Integer, List<CompetitionAttempt>> attemptsByAssignment,
-                                     OffsetDateTime startsAt, boolean icpc) {
+                                     OffsetDateTime startsAt, boolean icpc,
+                                     OffsetDateTime freezeStart) {
         List<Cell> cells = new ArrayList<>();
         int solved = 0;
         int score = 0;
         int penalty = 0;
         for (AssignmentData assignment : assignments) {
-            Evaluated evaluated = evaluate(assignment, attemptsByAssignment.getOrDefault(
-                    assignment.competitionProblemId(), List.of()), startsAt);
+            Evaluated evaluated = evaluateVisible(assignment, attemptsByAssignment.getOrDefault(
+                    assignment.competitionProblemId(), List.of()), startsAt, freezeStart);
             cells.add(evaluated.cell());
             if (evaluated.cell().result() == AssignmentStatus.RESUELTO) {
                 solved++;
@@ -187,6 +256,26 @@ public class CompetitionStandingsServiceImpl implements CompetitionStandingsServ
             }
         }
         return new Standing(member, cells, solved, score, icpc ? penalty : 0);
+    }
+
+    /**
+     * Con congelamiento vigente ({@code freezeStart != null}) solo cuenta lo enviado antes de él; si el problema no
+     * quedó resuelto y hay intentos posteriores, la celda es FROZEN (se ve cuántos intentos, no su veredicto).
+     */
+    private static Evaluated evaluateVisible(AssignmentData assignment, List<CompetitionAttempt> attempts,
+                                             OffsetDateTime startsAt, OffsetDateTime freezeStart) {
+        if (freezeStart == null) {
+            return evaluate(assignment, attempts, startsAt);
+        }
+        List<CompetitionAttempt> before = attempts.stream()
+                .filter(attempt -> !ScoreboardFreeze.hides(attempt.submittedAt(), freezeStart))
+                .toList();
+        Evaluated evaluated = evaluate(assignment, before, startsAt);
+        if (evaluated.cell().result() != AssignmentStatus.RESUELTO && before.size() < attempts.size()) {
+            return new Evaluated(new Cell(assignment.competitionProblemId(), assignment.letter(),
+                    AssignmentStatus.FROZEN, attempts.size(), null), 0);
+        }
+        return evaluated;
     }
 
     /** Intentos del más antiguo al más reciente; el estado se deriva igual que en los problemas asignados. */

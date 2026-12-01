@@ -31,7 +31,7 @@ import com.jayway.jsonpath.JsonPath;
 
 @SpringBootTest(properties={"spring.ai.model.chat=none","spring.ai.model.embedding=none"})
 @AutoConfigureMockMvc(print=MockMvcPrint.NONE)
-@EnabledIfEnvironmentVariable(named="US19_TEST_DB_URL",matches=".+")
+@EnabledIfEnvironmentVariable(named="AGENT_TEST_DB_URL",matches=".+")
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class AgentActionsIntegrationTests {
     private static final String SCHEMA = "us19_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -50,12 +50,9 @@ class AgentActionsIntegrationTests {
     String conversation;
     String teamName;
     private static Connection connect() throws SQLException {
-        if (!"jdbc:postgresql://127.0.0.1:55432/kodikalab_us11_14_test".equals(System.getenv("US19_TEST_DB_URL"))) {
-            throw new IllegalStateException("Solo se permite la base aislada de pruebas");
-        }
-        return DriverManager.getConnection(System.getenv("US19_TEST_DB_URL"),
-                System.getenv().getOrDefault("US19_TEST_DB_USER", "postgres"),
-                System.getenv().getOrDefault("US19_TEST_DB_PASSWORD", ""));
+        return DriverManager.getConnection(System.getenv("AGENT_TEST_DB_URL"),
+                System.getenv().getOrDefault("AGENT_TEST_DB_USER", "postgres"),
+                System.getenv().getOrDefault("AGENT_TEST_DB_PASSWORD", ""));
     }
 
     @DynamicPropertySource
@@ -64,9 +61,9 @@ class AgentActionsIntegrationTests {
             statement.execute("CREATE SCHEMA " + SCHEMA);
             schemaCreated = true;
         }
-        registry.add("spring.datasource.url", () -> System.getenv("US19_TEST_DB_URL"));
-        registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("US19_TEST_DB_USER", "postgres"));
-        registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("US19_TEST_DB_PASSWORD", ""));
+        registry.add("spring.datasource.url", () -> System.getenv("AGENT_TEST_DB_URL"));
+        registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("AGENT_TEST_DB_USER", "postgres"));
+        registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("AGENT_TEST_DB_PASSWORD", ""));
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "create");
         registry.add("spring.jpa.properties.hibernate.default_schema", () -> SCHEMA);
         registry.add("spring.datasource.hikari.connection-init-sql", () -> "SET search_path TO " + SCHEMA);

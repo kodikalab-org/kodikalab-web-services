@@ -152,6 +152,58 @@ class AgentActionRoutingTests {
         org.mockito.Mockito.verifyNoInteractions(actions);
     }
 
+    @SuppressWarnings("unchecked")
+    private com.kodika.kodikalab.agent.history.ConversationHistoryService withHistory(
+            List<org.springframework.ai.chat.messages.Message> turns) {
+        var history = mock(com.kodika.kodikalab.agent.history.ConversationHistoryService.class);
+        when(history.recentContext(java.util.UUID.fromString(CONVERSATION))).thenReturn(turns);
+        ObjectProvider<com.kodika.kodikalab.agent.history.ConversationHistoryService> provider = mock(ObjectProvider.class);
+        ObjectProvider<AgentConcurrencyLimiter> limiter = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(history);
+        service.useGuards(provider, limiter, java.time.Duration.ofSeconds(30));
+        return history;
+    }
+
+    @Test void aDraftIsContinuedThroughAPersistedConversationAndTheTurnsReachTheActionsAgent() {
+        var turns = List.<org.springframework.ai.chat.messages.Message>of(
+                new org.springframework.ai.chat.messages.UserMessage("Quiero unirme a un grupo"),
+                new AssistantMessage("¿A cuál?"));
+        var history = withHistory(turns);
+        draft();
+        var tool = new AssistantMessage.ToolCall("call1", "function", "prepareJoinGroup", "{\"groupName\":\"Equipo A\"}");
+        when(actions.prepare(any(), any(), any())).thenThrow(new com.kodika.kodikalab.common.exception.BadRequestException("Indica el grupo"));
+        when(model.call(any(Prompt.class))).thenReturn(response("{\"agent\":\"actions\"}"),
+                new ChatResponse(List.of(new Generation(AssistantMessage.builder().content("").toolCalls(List.of(tool)).build()))));
+
+        var result = service.chat(request("El grupo Equipo A"));
+
+        assertThat(result.conversationId()).isEqualTo(CONVERSATION);
+        verify(history).requireOwned(user, java.util.UUID.fromString(CONVERSATION));
+        verify(actions).prepare(CONVERSATION, com.kodika.kodikalab.agent.app.context.PendingActionStore.Type.JOIN_GROUP,
+                java.util.Map.of("groupName", "Equipo A"));
+        var sent = prompts();
+        assertThat(sent.getFirst().getInstructions()).extracting(m -> m.getText()).contains("¿A cuál?");
+        assertThat(sent.getLast().getInstructions()).extracting(m -> m.getText())
+                .contains("Quiero unirme a un grupo", "¿A cuál?");
+        assertThat(sent.getLast().getSystemMessage().getText()).contains("Equipo A", "JOIN_GROUP");
+        verify(history).record(user, java.util.UUID.fromString(CONVERSATION), "El grupo Equipo A", result);
+    }
+
+    @Test void aTextualConfirmationInAPersistedConversationIsSavedAndNeverExecutes() {
+        var history = withHistory(List.of());
+        draft();var entry = pending.active(7, CONVERSATION).orElseThrow();
+        pending.ready(entry, new com.kodika.kodikalab.agent.app.context.PendingActionStore.Join(7), "Ingresar A");
+
+        var result = service.chat(request("Sí, confirmo."));
+
+        assertThat(result.message()).contains("botones");
+        verify(history).record(user, java.util.UUID.fromString(CONVERSATION), "Sí, confirmo.", result);
+        org.mockito.Mockito.verifyNoInteractions(actions);
+        assertThat(pending.active(7, CONVERSATION)).get().extracting(e -> e.state())
+                .isEqualTo(com.kodika.kodikalab.agent.app.context.PendingActionStore.State.PENDING);
+        assertThat(pending.active(8, CONVERSATION)).isEmpty();
+    }
+
     private ChatRequest request(String message) { return new ChatRequest(message, CONVERSATION, null); }
     private void answer(String agent) {
         when(model.call(any(Prompt.class))).thenReturn(response("{\"agent\":\"" + agent + "\"}"), response("Respuesta"));

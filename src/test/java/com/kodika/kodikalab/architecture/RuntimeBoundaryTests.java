@@ -3,6 +3,7 @@ package com.kodika.kodikalab.architecture;
 import com.kodika.kodikalab.analytics.TeamRankingSnapshot;
 import com.kodika.kodikalab.competitions.category.Category;
 import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccess;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblem;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolution;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResult;
@@ -15,6 +16,8 @@ import com.kodika.kodikalab.profiles.practitioner.PractitionerProfile;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembership;
 import com.kodika.kodikalab.security.JwtService;
 import com.kodika.kodikalab.support.Bearer;
+import com.kodika.kodikalab.agent.history.AgentConversation;
+import com.kodika.kodikalab.agent.history.AgentMessage;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
@@ -62,13 +65,17 @@ class RuntimeBoundaryTests {
                         Competition.class.getName(), CompetitionProblem.class.getName(),
                         ProblemResolution.class.getName(), Category.class.getName(), Problem.class.getName(),
                         Topic.class.getName(), ProblemTopic.class.getName(), Material.class.getName(),
-                        TeamRankingSnapshot.class.getName(), OfficialResult.class.getName());
+                        TeamRankingSnapshot.class.getName(), OfficialResult.class.getName(),
+                        AgentConversation.class.getName(), AgentMessage.class.getName(),
+                        CompetitionAccess.class.getName());
         assertThat(context.getBeansOfType(JpaRepository.class).keySet())
                 .containsExactlyInAnyOrder("userRepository", "practitionerProfileRepository",
                         "coachProfileRepository", "studyGroupRepository", "groupMembershipRepository",
                         "competitionRepository", "competitionProblemRepository", "problemResolutionRepository",
                         "categoryRepository", "problemRepository", "topicRepository", "problemTopicRepository",
-                        "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository");
+                        "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository",
+                        "agentConversationRepository", "agentMessageRepository",
+                        "competitionAccessRepository");
         assertThat(context.containsBean("legacyAuthController")).isFalse();
         assertThat(context.containsBean("legacyAuthService")).isFalse();
     }
@@ -88,13 +95,17 @@ class RuntimeBoundaryTests {
                         "/competitions/{competitionId}/official-result", "/competitions/teams/{teamId}/official-results",
                         "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions",
                         "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions/codeforces",
+                        "/competitions/{competitionId}/access",
                         "/analytics/teams/{teamId}/progress/me", "/analytics/teams/{teamId}/progress/me/topics",
                         "/teams", "/teams", "/teams/me", "/teams/{id}/join", "/teams/join-by-code", "/teams/{id}/memberships",
                         "/teams/{id}/memberships/{memberId}", "/teams/{id}/draft", "/teams/{id}/publish",
                         "/teams/{id}/memberships/{memberId}/clarification",
+                        "/teams/{id}", "/teams/{id}/archive", "/teams/{id}/leave", "/teams/{id}/members",
                         "/problems", "/problems", "/problems/assign", "/problems/assigned",
                         "/problems/codeforces/import", "/problems/codeforces/search",
-                        "/problems/assigned/{competitionProblemId}", "/agent/chat", "/agent/confirm", "/agent/reject");
+                        "/problems/assigned/{competitionProblemId}", "/agent/chat", "/agent/confirm", "/agent/reject",
+                        "/agent/conversations", "/agent/conversations/{id}", "/agent/conversations/{id}",
+                        "/agent/conversations/{id}");
     }
 
     @Test
@@ -113,7 +124,7 @@ class RuntimeBoundaryTests {
 
         // GET /teams lista los grupos disponibles (US-04/US-05).
         mvc.perform(get("/api/teams").contextPath("/api").with(token)).andExpect(status().isOk());
-        for (String path : new String[]{"/teams/1/members", "/analytics/teams/1/topics"}) {
+        for (String path : new String[]{"/analytics/teams/1/topics"}) {
             mvc.perform(get("/api" + path).contextPath("/api").with(token)).andExpect(status().isNotFound());
         }
         // El catálogo y los problemas asignados (US-07/US-08) existen y exigen token: sin él, 401 y no 404.

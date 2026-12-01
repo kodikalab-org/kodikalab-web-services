@@ -71,7 +71,7 @@ public class TeamSearchService {
                     differences.add("Preferencia no verificable con los datos del grupo: " + preference);
                 }
             }
-            result.add(new Match(StudyGroupResponse.from(group), differences));
+            result.add(new Match(StudyGroupResponse.from(group, active.getOrDefault(group.getId(), 0L)), differences));
         }
         result.sort(Comparator.comparingInt((Match m) -> m.differences().size())
                 .thenComparing(m -> m.group().groupId()));

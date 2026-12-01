@@ -1,12 +1,13 @@
 package com.kodika.kodikalab.agent.core;
 
+import com.kodika.kodikalab.agent.history.AgentConversationController;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
+import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.ServiceUnavailableException;
 import com.kodika.kodikalab.common.exception.TooManyRequestsException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
 import com.kodika.kodikalab.common.exception.BadRequestException;
 import com.kodika.kodikalab.common.exception.ConflictException;
-import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.FieldValidationException;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResultValidationException;
 import java.util.LinkedHashMap;
@@ -19,7 +20,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Errores del chat con el cuerpo {@code {message, errors}} del resto de la API. */
-@RestControllerAdvice(assignableTypes = AgentController.class)
+@RestControllerAdvice(assignableTypes = {AgentController.class, AgentConversationController.class})
 public class AgentExceptionHandler {
     public record ErrorResponse(String message, Map<String, String> errors) {
     }
@@ -47,6 +48,16 @@ public class AgentExceptionHandler {
         return error(HttpStatus.FORBIDDEN, exception.getMessage());
     }
 
+    @ExceptionHandler(NotFoundException.class)
+    public ResponseEntity<ErrorResponse> notFound(NotFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    @ExceptionHandler(AgentTimeoutException.class)
+    public ResponseEntity<ErrorResponse> timeout(AgentTimeoutException exception) {
+        return error(HttpStatus.GATEWAY_TIMEOUT, exception.getMessage());
+    }
+
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ErrorResponse> tooManyRequests(TooManyRequestsException exception) {
         return error(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage());
@@ -66,9 +77,6 @@ public class AgentExceptionHandler {
 
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ErrorResponse> conflict(ConflictException exception) { return error(HttpStatus.CONFLICT, exception.getMessage()); }
-
-    @ExceptionHandler(NotFoundException.class)
-    public ResponseEntity<ErrorResponse> missing(NotFoundException exception) { return error(HttpStatus.NOT_FOUND, exception.getMessage()); }
 
     @ExceptionHandler(FieldValidationException.class)
     public ResponseEntity<ErrorResponse> fields(FieldValidationException exception) {

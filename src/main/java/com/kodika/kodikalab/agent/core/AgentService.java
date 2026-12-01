@@ -7,10 +7,12 @@ import com.kodika.kodikalab.agent.app.dto.AgentResponse;
 import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
 import com.kodika.kodikalab.agent.core.conversation.ChatRequest;
+import com.kodika.kodikalab.agent.history.ConversationHistoryService;
 import com.kodika.kodikalab.agent.core.routing.RoutingWorkflow;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.BadRequestException;
 import com.kodika.kodikalab.common.exception.ServiceUnavailableException;
+import com.kodika.kodikalab.common.exception.TooManyRequestsException;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
@@ -18,6 +20,7 @@ import com.kodika.kodikalab.users.UserStatus;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,9 +34,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
@@ -42,7 +47,9 @@ import org.springframework.stereotype.Service;
  * Orquesta un mensaje: comprueba la cuenta y el límite, pide al router el agente, valida el rol en código y ejecuta el
  * agente con sus tools. Se ejecuta en el hilo de la petición, así que las tools ven la sesión actual.
  * <p>
- * US-15 conserva criterios de búsqueda y US-19 propuestas temporales; no guarda un historial general.
+ * Cada intercambio se guarda en el historial de la persona y los últimos turnos de la conversación viajan al modelo.
+ * Un mensaje tiene un tiempo total y un tope global de mensajes simultáneos.
+ * US-15 conserva criterios de búsqueda y US-19 propuestas temporales, ambos por persona y conversación.
  */
 @Service
 public class AgentService {
@@ -52,6 +59,10 @@ public class AgentService {
     public static final String CONVERSATION_AGENT = "general";
     /** Agent without tools whose single structured answer Java turns into an allowed destination. */
     public static final String NAVIGATION_AGENT = "navigation";
+    static final String PROVIDER_BUSY = "El proveedor de IA recibió demasiadas consultas. Espera unos segundos e "
+            + "inténtalo de nuevo";
+    /** Agent without tools whose questions are answered with the static platform guide. */
+    public static final String INFO_AGENT = "info";
     private static final String NO_ANSWER = "No pude redactar una respuesta. Intenta reformular tu pregunta.";
 
     private final CurrentUserResolver currentUserResolver;
@@ -68,6 +79,9 @@ public class AgentService {
     private TeamSearchContext teamSearchContext;
     private PendingActionStore pendingActions;
     private static final tools.jackson.databind.ObjectMapper ACTION_JSON = tools.jackson.databind.json.JsonMapper.builder().build();
+    private ConversationHistoryService history;
+    private AgentConcurrencyLimiter concurrency;
+    private Duration deadline = Duration.ofSeconds(75);
 
     public AgentService(CurrentUserResolver currentUserResolver, RoutingWorkflow routing, List<AgentDefinition> agents,
                         ObjectProvider<ChatModel> chatModels, ObjectProvider<ChatClient.Builder> chatClients,
@@ -102,6 +116,21 @@ public class AgentService {
     @Autowired
     void usePendingActions(PendingActionStore actions) { this.pendingActions = actions; }
 
+    /** Optional collaborators: without them a message is served with no history, no global cap and the default deadline. */
+    @Autowired
+    void configureGuards(ObjectProvider<ConversationHistoryService> history,
+                         ObjectProvider<AgentConcurrencyLimiter> limiter,
+                         @Value("${kodikalab.agent.deadline:75s}") String deadline) {
+        useGuards(history, limiter, DurationStyle.detectAndParse(deadline.strip()));
+    }
+
+    void useGuards(ObjectProvider<ConversationHistoryService> history, ObjectProvider<AgentConcurrencyLimiter> limiter,
+                   Duration deadline) {
+        this.history = history.getIfAvailable();
+        this.concurrency = limiter.getIfAvailable();
+        this.deadline = deadline;
+    }
+
     public AgentResponse chat(ChatRequest request) {
         User user = currentUserResolver.currentUser();
         if (user.getStatus() != UserStatus.ACTIVO) {
@@ -111,9 +140,50 @@ public class AgentService {
         if (model == null) {
             throw new ServiceUnavailableException("El asistente de IA está desactivado");
         }
-        rateLimiter.acquire(user.getId());
-        String conversationId = request.conversationId() == null ? UUID.randomUUID().toString()
-                : request.conversationId();
+        // Checked before the per-user limit so a request the server rejects does not use up the quota of the person.
+        try (AgentConcurrencyLimiter.Permit ignored = concurrency == null ? () -> { } : concurrency.acquire()) {
+            rateLimiter.acquire(user.getId());
+            return converse(user, model, request);
+        }
+    }
+
+    private AgentResponse converse(User user, ChatModel model, ChatRequest request) {
+        UUID id = request.conversationId() == null ? UUID.randomUUID()
+                : ConversationHistoryService.parse(request.conversationId());
+        List<Message> turns = List.of();
+        if (history != null && request.conversationId() != null) {
+            // 404 for the conversation of another person, before any provider call.
+            history.requireOwned(user, id);
+            turns = history.recentContext(id);
+        }
+        String conversationId = history == null && request.conversationId() != null ? request.conversationId()
+                : id.toString();
+        AgentDeadline.start(deadline);
+        AgentResponse response;
+        try {
+            response = answer(user, model, request, conversationId, turns);
+        } finally {
+            AgentDeadline.clear();
+        }
+        save(user, id, request, response);
+        return response;
+    }
+
+    /** The answer is already computed, so a storage failure must not turn it into an error. */
+    private void save(User user, UUID id, ChatRequest request, AgentResponse response) {
+        if (history == null) {
+            return;
+        }
+        try {
+            history.record(user, id, request.message(), response);
+        } catch (RuntimeException failure) {
+            log.error("The conversation could not be saved: {}", failure.getClass().getName());
+            log.debug("Conversation save failure", failure);
+        }
+    }
+
+    private AgentResponse answer(User user, ChatModel model, ChatRequest request, String conversationId,
+                                 List<Message> turns) {
         ResponseData data = new ResponseData();
 
         // The router never sees another role's agents, so it cannot choose them and the prompt stays short.
@@ -130,15 +200,15 @@ public class AgentService {
             return data.toResponse(conversationId, "actions", "Usa los botones Confirmar o Cancelar de la propuesta. El texto y la voz no ejecutan operaciones.");
         }
         AgentDefinition agent = fromProvider(() -> (actionDraft.isPresent()
-                ? routing.route(model, request.message(), allowed, searchActive, true) : searchActive
-                ? routing.route(model, request.message(), allowed, true)
-                : routing.route(model, request.message(), allowed)).orElse(null));
+                ? routing.route(model, request.message(), allowed, turns, searchActive, true) : searchActive
+                ? routing.route(model, request.message(), allowed, turns, true, false)
+                : routing.route(model, request.message(), allowed, turns)).orElse(null));
         AgentDefinition conversation = allowed.stream()
                 .filter(candidate -> candidate.name().equals(CONVERSATION_AGENT))
                 .findFirst().orElse(null);
         if (agent != null && agent.name().equals(NAVIGATION_AGENT) && agent.isAllowedFor(user.getRole())) {
             String reply = fromProvider(() -> navigation.navigate(model, prompt(NAVIGATION_AGENT), request.message(),
-                    user.getRole(), data, new ModelCallLog("navigation", NAVIGATION_AGENT)));
+                    turns, user.getRole(), data, new ModelCallLog("navigation", NAVIGATION_AGENT)));
             return data.toResponse(conversationId, NAVIGATION_AGENT, reply);
         }
         // It has no tools, so falling back to it can neither read platform data nor run anything.
@@ -148,6 +218,7 @@ public class AgentService {
             ChatResponse reply = fromProvider(() -> chatClients.getObject().build().prompt()
                     .advisors(new ModelCallLog("conversation", CONVERSATION_AGENT))
                     .system(system)
+                    .messages(turns)
                     .user(request.message())
                     .call()
                     .chatResponse());
@@ -187,13 +258,14 @@ public class AgentService {
         }
         final String instructions = system;
         if (agent.name().equals("actions")) {
-            return fromProvider(() -> prepareAction(model, agent, instructions, request.message(), conversationId, toolContext, data));
+            return fromProvider(() -> prepareAction(model, agent, instructions, request.message(), turns, conversationId, toolContext, data));
         }
         // The auto-configured builder applies the tool limits and error policy; ChatClient.create would skip them.
         ChatResponse answer = fromProvider(() -> {
             var prompt = chatClients.getObject().build().prompt()
                     .advisors(new ModelCallLog("agent", agent.name()))
                     .system(instructions)
+                    .messages(turns)
                     .user(request.message())
                     .tools(agent.tools().toArray())
                     .toolContext(toolContext);
@@ -210,7 +282,7 @@ public class AgentService {
     }
 
     private AgentResponse prepareAction(ChatModel model, AgentDefinition agent, String instructions, String message,
-                                        String conversationId, Map<String, Object> toolContext, ResponseData data) {
+                                        List<Message> turns, String conversationId, Map<String, Object> toolContext, ResponseData data) {
         var options = OpenAiChatOptions.builder().toolChoice("required").parallelToolCalls(false);
         if (!reasoningModel.isEmpty()) options.model(reasoningModel);
         if (!reasoningEffort.isEmpty()) options.reasoningEffort(reasoningEffort);
@@ -218,9 +290,11 @@ public class AgentService {
         options.toolCallbacks(callbacks);
         // El modelo propone una llamada; Java la despacha sin un ciclo automático de herramientas.
         long started = System.nanoTime();
-        ChatResponse interpretation = model.call(new org.springframework.ai.chat.prompt.Prompt(List.of(
-                new org.springframework.ai.chat.messages.SystemMessage(instructions),
-                new org.springframework.ai.chat.messages.UserMessage(message)), options.build()));
+        List<Message> conversation = new java.util.ArrayList<>();
+        conversation.add(new org.springframework.ai.chat.messages.SystemMessage(instructions));
+        conversation.addAll(turns);
+        conversation.add(new org.springframework.ai.chat.messages.UserMessage(message));
+        ChatResponse interpretation = model.call(new org.springframework.ai.chat.prompt.Prompt(conversation, options.build()));
         var usage = interpretation == null ? null : interpretation.getMetadata().getUsage();
         log.info("AI call step=agent agent=actions model={} promptTokens={} completionTokens={} elapsedMs={} failed={}",
                 interpretation == null ? "n/a" : interpretation.getMetadata().getModel(),
@@ -284,9 +358,21 @@ public class AgentService {
     private static <T> T fromProvider(Supplier<T> call) {
         try {
             return call.get();
+        } catch (AgentTimeoutException timeout) {
+            throw timeout;
         } catch (RuntimeException exception) {
             log.error("The AI request failed: {}", exception.getClass().getName());
             log.debug("AI failure detail", exception);
+            // A rule of the platform (for example a team that is not of the person) keeps its own message.
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ForbiddenException forbidden) {
+                    throw forbidden;
+                }
+                // The 429 of the provider, after the client already retried, arrives as an SDK exception of this name.
+                if (cause.getClass().getSimpleName().equals("RateLimitException")) {
+                    throw new TooManyRequestsException(PROVIDER_BUSY);
+                }
+            }
             throw new ServiceUnavailableException("El asistente de IA no está disponible. Intenta más tarde");
         }
     }
@@ -296,7 +382,9 @@ public class AgentService {
         StringBuilder system = new StringBuilder(prompt(CONVERSATION_AGENT));
         // A role is not personal data, and it tells which platform functions make sense to mention.
         system.append("\n\nLa persona es ").append(user.getRole() == Role.COACH ? "coach." : "practicante.");
-        if (wanted != null) {
+        if (wanted != null && INFO_AGENT.equals(wanted.name())) {
+            system.append("\n\n").append(prompt("platform"));
+        } else if (wanted != null) {
             system.append("\n\nLa función \"").append(wanted.description())
                     .append("\" todavía no está disponible para realizarse desde el chat. Dilo en una frase, no la "
                             + "simules y ayuda con orientación sobre el tema.");

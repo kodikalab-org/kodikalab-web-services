@@ -107,7 +107,7 @@ class ActionServiceTests {
 
     @Test void joinResolvesOnlyEligibleNamedGroupsAndRechecksBeforeWriting() {
         user.setRole(Role.PRACTICANTE);
-        var group = new StudyGroupResponse(7,"Equipo A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PROTEGIDO);
+        var group = new StudyGroupResponse(7,"Equipo A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PROTEGIDO,2);
         when(search.search(any())).thenReturn(List.of(new TeamSearchService.Match(group,List.of())));
         Entry entry = service.prepare(conversation,Type.JOIN_GROUP,Map.of("groupName","Equipo A"));
         assertThat(entry.summary()).contains("PENDIENTE");verify(memberships,never()).requestJoin(any(),any());
@@ -119,8 +119,8 @@ class ActionServiceTests {
 
     @Test void duplicateNamesRequireAnExplicitVerifiableLabel() {
         user.setRole(Role.PRACTICANTE);
-        var one = new StudyGroupResponse(7,"A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PUBLICO);
-        var two = new StudyGroupResponse(8,"A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PUBLICO);
+        var one = new StudyGroupResponse(7,"A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PUBLICO,2);
+        var two = new StudyGroupResponse(8,"A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PUBLICO,2);
         when(search.search(any())).thenReturn(List.of(new TeamSearchService.Match(one,List.of()),new TeamSearchService.Match(two,List.of())));
         assertThatThrownBy(() -> service.prepare(conversation,Type.JOIN_GROUP,Map.of("groupName","A")))
             .isInstanceOf(BadRequestException.class).hasMessageContaining("#7").hasMessageContaining("#8");
@@ -138,7 +138,7 @@ class ActionServiceTests {
 
     @Test void changedJoinEligibilityPreventsTheWrite() {
         user.setRole(Role.PRACTICANTE);
-        var group = new StudyGroupResponse(7,"A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PUBLICO);
+        var group = new StudyGroupResponse(7,"A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PUBLICO,2);
         when(search.search(any())).thenReturn(List.of(new TeamSearchService.Match(group,List.of())),List.of());
         Entry entry = service.prepare(conversation,Type.JOIN_GROUP,Map.of("groupName","A"));
         assertThatThrownBy(() -> service.confirm(decision(entry))).isInstanceOf(BadRequestException.class);

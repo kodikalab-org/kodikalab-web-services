@@ -141,6 +141,18 @@ class ProblemRecommendationServiceTests {
     }
 
     @Test
+    void aNamedTopicMatchesItsSynonymsInBothDirections() {
+        weakTopics(topic(1, "Voraces", 4, 1, true), topic(2, "Greedy", 2, 1, false));
+        bank.put(1, List.of(local(41, "Greedy problem", "1000")));
+        bank.put(2, List.of(local(42, "Voraz problem", "1000")));
+
+        assertThat(service.recommend(7, new RecommendationCriteria(null, null, "greedy")).problems())
+                .extracting(ProblemRecommendation::title).contains("Greedy problem");
+        assertThat(service.recommend(7, new RecommendationCriteria(null, null, "Voraz")).problems())
+                .extracting(ProblemRecommendation::title).contains("Voraz problem");
+    }
+
+    @Test
     void anUnknownTopicIsReportedWithTheTeamTopics() {
         var result = service.recommend(7, new RecommendationCriteria(null, null, "geometry"));
 

@@ -53,12 +53,13 @@ class TeamsToolsTests {
         call("{\"availability\":\"martes\"}");
         var criteria = new TeamSearchCriteria("martes", "Div3", List.of());
         when(service.search(criteria)).thenReturn(List.of(new TeamSearchService.Match(new StudyGroupResponse(8,
-                "Grupo real", "Descripción", "Div3", 10, "martes", GroupStatus.ACTIVO, GroupVisibility.PUBLICO), List.of())));
+                "Grupo real", "Descripción", "Div3", 10, "martes", GroupStatus.ACTIVO, GroupVisibility.PUBLICO, 3), List.of())));
         assertThat(call("{\"level\":\"Div3\"}")).contains("OK");
         verify(service).search(criteria);
         var cards = data.toResponse("a", "teams", "texto").teams();
         assertThat(cards).singleElement().satisfies(card -> {
             assertThat(card.name()).isEqualTo("Grupo real"); assertThat(card.differences()).isEmpty();
+            assertThat(card.maxCapacity()).isEqualTo(10); assertThat(card.activeMembers()).isEqualTo(3); assertThat(card.full()).isFalse();
         });
         assertThat(cards.toString()).doesNotContain("invitationCode", "description", "members");
     }
@@ -88,6 +89,6 @@ class TeamsToolsTests {
 
     private TeamSearchService.Match match(int id, List<String> differences) {
         return new TeamSearchService.Match(new StudyGroupResponse(id, "Grupo " + id, null, "Div2", 10,
-                "jueves", GroupStatus.ACTIVO, GroupVisibility.PUBLICO), differences);
+                "jueves", GroupStatus.ACTIVO, GroupVisibility.PUBLICO, 3), differences);
     }
 }

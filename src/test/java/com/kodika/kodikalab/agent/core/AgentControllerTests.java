@@ -84,6 +84,17 @@ class AgentControllerTests {
         verifyNoInteractions(actions,service);
     }
 
+    @Test
+    void aTimeoutIsA504AndAnUnknownConversationIsA404() throws Exception {
+        when(service.chat(any())).thenThrow(new AgentTimeoutException(AgentDeadline.MESSAGE))
+                .thenThrow(new com.kodika.kodikalab.common.exception.NotFoundException("La conversación no existe"));
+
+        send("{\"message\":\"x\"}").andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.message").value(AgentDeadline.MESSAGE));
+        send("{\"message\":\"x\"}").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("La conversación no existe"));
+    }
+
     private org.springframework.test.web.servlet.ResultActions send(String body) throws Exception {
         return mvc.perform(post("/agent/chat").contentType(MediaType.APPLICATION_JSON).content(body));
     }

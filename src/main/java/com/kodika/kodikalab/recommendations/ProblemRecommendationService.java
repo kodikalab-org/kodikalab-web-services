@@ -153,8 +153,10 @@ public class ProblemRecommendationService {
             return report.topics().stream().filter(TopicPerformance::lowestCoverage).limit(MAX_TOPICS).toList();
         }
         List<TopicPerformance> named = report.topics().stream()
-                .filter(topic -> CodeforcesTopicTags.fold(topic.topicName())
-                        .equals(CodeforcesTopicTags.fold(wanted)))
+                // Same synonyms as the practitioner path: "Greedy" finds a catalog topic named "Voraces" and back.
+                .filter(topic -> CodeforcesTopicTags.fold(topic.topicName()).equals(CodeforcesTopicTags.fold(wanted))
+                        || CodeforcesTopicTags.matches(topic.topicName(), List.of(wanted))
+                        || CodeforcesTopicTags.matches(wanted, List.of(topic.topicName())))
                 .limit(1).toList();
         if (named.isEmpty()) {
             notices.add("El equipo no tiene actividad en el tema \"" + wanted.strip() + "\". Temas disponibles: "

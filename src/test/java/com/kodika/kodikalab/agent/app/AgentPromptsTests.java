@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 class AgentPromptsTests {
-    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register)[A-Z]\\w+");
+    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register|prepare)[A-Z]\\w+");
 
     private static String prompt(String name) throws IOException {
         return new ClassPathResource("prompts/" + name + ".md").getContentAsString(StandardCharsets.UTF_8);
@@ -61,13 +61,14 @@ class AgentPromptsTests {
     private static void assertNamesExactly(String agent, Class<?> tools) throws IOException {
         var existing = Arrays.stream(tools.getDeclaredMethods())
                 .filter(method -> method.isAnnotationPresent(Tool.class))
-                .map(method -> method.getAnnotation(Tool.class).name()).toList();
+                .map(method -> method.getAnnotation(Tool.class).name().isEmpty() ? method.getName()
+                        : method.getAnnotation(Tool.class).name()).toList();
         assertThat(TOOL_NAME.matcher(prompt(agent)).results().map(match -> match.group()).distinct().toList())
                 .containsExactlyInAnyOrderElementsOf(existing);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"actions", "info", "general", "navigation"})
+    @ValueSource(strings = {"info", "general", "navigation", "platform"})
     void agentsWithoutToolsDoNotNameAny(String agent) throws IOException {
         assertThat(TOOL_NAME.matcher(prompt(agent)).find()).isFalse();
     }
@@ -78,20 +79,43 @@ class AgentPromptsTests {
     }
 
     @Test
+    void actionsNamesExactlyItsPreparationTools() throws IOException {
+        assertNamesExactly("actions", com.kodika.kodikalab.agent.app.tools.ActionsTools.class);
+    }
+
+    @Test
     void insightsExplainsThatTheChosenCardsCanBeAssignedOnScreen() throws IOException {
         assertThat(prompt("insights")).contains("Asignar seleccionados")
                 .doesNotContain("No puedes seleccionar");
     }
 
     @Test
-    void theConversationalAgentMayUseOnlyASmallMarkdownSubset() throws IOException {
-        assertThat(prompt("general")).contains("Markdown", "**negrita**", "bloques de código", "No uses HTML")
-                .doesNotContain("Usa texto simple");
+    void theAnswerStyleMatchesTheMarkdownTheScreenRenders() throws IOException {
+        assertThat(prompt("general")).contains("Markdown", "**negrita**", "bloques de código", "No uses HTML",
+                "tablas", "encabezados", "enlaces").doesNotContain("Usa texto simple", "No uses HTML, tablas");
+        assertThat(prompt("common")).contains("Markdown").doesNotContain("máximo de tres frases",
+                "máximo de tres", "texto simple");
+        assertThat(prompt("general")).contains("Codeforces").doesNotContain("pantallas de KodikaLab");
     }
 
     @Test
-    void insightsDoesNotAskForAnAnswerItCannotRemember() throws IOException {
-        assertThat(prompt("insights")).doesNotContain("pregúntale cuáles le convienen")
-                .contains("No recuerdas mensajes anteriores");
+    void thePlatformGuideDescribesOnlyExistingFeaturesPerRole() throws IOException {
+        assertThat(prompt("platform")).contains("Si la persona es coach", "Si la persona es practicante",
+                        "Resultados oficiales", "Recursos", "todavía no es funcional")
+                .doesNotContain("Seguimiento de grupos");
+    }
+
+    @Test
+    void theRouterNeverOffersAnAgentThatCannotWork() {
+        var catalog = new AgentCatalog();
+        assertThat(catalog.insightsAgent(mock(InsightTools.class)).description())
+                .doesNotContain("resumen de preparación");
+        assertThat(catalog.infoAgent().description()).containsIgnoringCase("cómo usar");
+    }
+
+    @Test
+    void insightsKnowsItReceivesTheRecentMessages() throws IOException {
+        assertThat(prompt("insights")).doesNotContain("pregúntale cuáles le convienen", "No recuerdas mensajes")
+                .contains("Recibes los últimos mensajes");
     }
 }

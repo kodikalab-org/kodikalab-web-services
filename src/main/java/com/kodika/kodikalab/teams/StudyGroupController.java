@@ -7,10 +7,12 @@ import com.kodika.kodikalab.teams.groupmembership.dto.ClarificationResponse;
 import com.kodika.kodikalab.teams.groupmembership.dto.ClarificationResponseRequest;
 import com.kodika.kodikalab.teams.groupmembership.dto.JoinByCodeRequest;
 import com.kodika.kodikalab.teams.groupmembership.dto.JoinGroupResponse;
+import com.kodika.kodikalab.teams.groupmembership.dto.LeaveGroupResponse;
 import com.kodika.kodikalab.teams.groupmembership.dto.PendingMembershipResponse;
 import com.kodika.kodikalab.teams.groupmembership.dto.ReviewMembershipRequest;
 import com.kodika.kodikalab.teams.groupmembership.dto.ReviewMembershipResponse;
 import com.kodika.kodikalab.teams.studygroup.CreateStudyGroupRequest;
+import com.kodika.kodikalab.teams.studygroup.StudyGroup;
 import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
 import com.kodika.kodikalab.teams.studygroup.UpdateStudyGroupDraftRequest;
 import com.kodika.kodikalab.teams.studygroup.dto.CreateStudyGroupResponse;
@@ -51,10 +53,14 @@ public class StudyGroupController {
     public ResponseEntity<List<StudyGroupResponse>> getAvailableGroups() {
 
         var groups = studyGroupService.getAvailableGroups();
+        var activeMembers = studyGroupService.countActiveMembers(
+                groups.stream().map(StudyGroup::getId).toList()
+        );
 
         return ResponseEntity.ok(
                 groups.stream()
-                        .map(StudyGroupResponse::from)
+                        .map(group -> StudyGroupResponse.from(
+                                group, activeMembers.getOrDefault(group.getId(), 0L)))
                         .toList()
         );
     }
@@ -99,6 +105,33 @@ public class StudyGroupController {
                         studyGroupService.publishGroup(groupId)
                 )
         );
+    }
+
+    // Hub - Editar un grupo publicado (nombre, descripción, nivel, horario, cupo)
+    @PatchMapping("/{id}")
+    public ResponseEntity<StudyGroupDetailResponse> updateGroup(
+            @PathVariable("id") Integer groupId,
+            @Valid @RequestBody UpdateStudyGroupDraftRequest request) {
+
+        return ResponseEntity.ok(detailOf(studyGroupService.updateGroup(groupId, request)));
+    }
+
+    // Hub - Archivar un grupo publicado
+    @PostMapping("/{id}/archive")
+    public ResponseEntity<StudyGroupDetailResponse> archiveGroup(
+            @PathVariable("id") Integer groupId) {
+
+        return ResponseEntity.ok(detailOf(studyGroupService.archiveGroup(groupId)));
+    }
+
+    // Hub - El integrante activo sale del grupo
+    @PostMapping("/{id}/leave")
+    public ResponseEntity<LeaveGroupResponse> leaveGroup(
+            @PathVariable("id") Integer groupId) {
+
+        var membership = groupMembershipService.leave(groupId);
+
+        return ResponseEntity.ok(LeaveGroupResponse.from(membership));
     }
 
     // US05 - Solicitar ingreso o ingresar directamente
@@ -182,5 +215,12 @@ public class StudyGroupController {
         return ResponseEntity.ok(
                 ClarificationResponse.from(membership)
         );
+    }
+
+    private StudyGroupDetailResponse detailOf(StudyGroup group) {
+        long activeMembers = studyGroupService.countActiveMembers(List.of(group.getId()))
+                .getOrDefault(group.getId(), 0L);
+
+        return StudyGroupDetailResponse.from(group, activeMembers);
     }
 }

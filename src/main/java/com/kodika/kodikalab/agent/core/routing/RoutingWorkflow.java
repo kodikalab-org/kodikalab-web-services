@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.stereotype.Component;
@@ -19,16 +20,17 @@ public class RoutingWorkflow {
     private static final String NONE = "none";
 
     public Optional<AgentDefinition> route(ChatModel model, String message, List<AgentDefinition> agents) {
-        return route(model, message, agents, false);
+        return route(model, message, agents, List.of());
+    }
+
+    /** The recent turns let the router classify a follow-up ("and with harder ones?") by the topic it continues. */
+    public Optional<AgentDefinition> route(ChatModel model, String message, List<AgentDefinition> agents,
+                                           List<Message> history) {
+        return route(model, message, agents, history, false, false);
     }
 
     public Optional<AgentDefinition> route(ChatModel model, String message, List<AgentDefinition> agents,
-                                           boolean teamSearchActive) {
-        return route(model, message, agents, teamSearchActive, false);
-    }
-
-    public Optional<AgentDefinition> route(ChatModel model, String message, List<AgentDefinition> agents,
-                                           boolean teamSearchActive, boolean actionActive) {
+                                           List<Message> history, boolean teamSearchActive, boolean actionActive) {
         var converter = new BeanOutputConverter<>(RouterDecision.class);
         String options = agents.stream().map(agent -> "- " + agent.name() + ": " + agent.description())
                 .collect(Collectors.joining("\n"));
@@ -48,7 +50,7 @@ public class RoutingWorkflow {
                     + "the user changes topic. A yes or confirmation message NEVER executes a write.";
         }
         String answer = ChatClient.create(model).prompt().advisors(new ModelCallLog("router", "router"))
-                .system(instructions).user(message).call().content();
+                .system(instructions).messages(history).user(message).call().content();
         RouterDecision decision;
         try {
             decision = answer == null ? null : converter.convert(answer);
