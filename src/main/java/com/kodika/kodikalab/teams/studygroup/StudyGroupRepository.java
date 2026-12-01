@@ -31,4 +31,9 @@ public interface StudyGroupRepository extends JpaRepository<StudyGroup, Integer>
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from StudyGroup g where g.id = :groupId")
     Optional<StudyGroup> findForUpdate(@Param("groupId") Integer groupId);
+
+    /** Estado y cupo vigentes en la base; se lee tras bloquear la fila, sin pasar por el contexto de persistencia. */
+    @Query("select new com.kodika.kodikalab.teams.studygroup.GroupJoinState(g.status, g.maxCapacity) "
+            + "from StudyGroup g where g.id = :groupId")
+    Optional<GroupJoinState> findJoinState(@Param("groupId") Integer groupId);
 }

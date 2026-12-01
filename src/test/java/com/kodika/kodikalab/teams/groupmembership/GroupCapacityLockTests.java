@@ -3,6 +3,7 @@ package com.kodika.kodikalab.teams.groupmembership;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.profiles.coach.CoachProfile;
 import com.kodika.kodikalab.profiles.practitioner.PractitionerProfileService;
+import com.kodika.kodikalab.teams.studygroup.GroupJoinState;
 import com.kodika.kodikalab.teams.studygroup.GroupStatus;
 import com.kodika.kodikalab.teams.studygroup.GroupVisibility;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
@@ -48,6 +49,8 @@ class GroupCapacityLockTests {
         when(resolver.currentUser()).thenReturn(coachUser);
         when(groups.findById(10)).thenReturn(Optional.of(group));
         when(groups.findForUpdate(10)).thenReturn(Optional.of(group));
+        when(groups.findJoinState(10)).thenReturn(Optional.of(
+                new GroupJoinState(group.getStatus(), group.getMaxCapacity())));
         when(memberships.findById(5)).thenReturn(Optional.of(pending));
         when(memberships.save(pending)).thenReturn(pending);
 
@@ -55,6 +58,7 @@ class GroupCapacityLockTests {
 
         InOrder order = inOrder(groups, memberships);
         order.verify(groups).findForUpdate(10);
+        order.verify(groups).findJoinState(10);
         order.verify(memberships).countByGroupIdAndStatus(10, MembershipStatus.ACTIVO);
     }
 }

@@ -11,6 +11,7 @@ import com.kodika.kodikalab.teams.error.CodedConflictException;
 import com.kodika.kodikalab.teams.error.CodedForbiddenException;
 import com.kodika.kodikalab.teams.error.TeamsErrorCode;
 import com.kodika.kodikalab.teams.groupmembership.dto.GroupMemberData;
+import com.kodika.kodikalab.teams.studygroup.GroupJoinState;
 import com.kodika.kodikalab.teams.studygroup.GroupStatus;
 import com.kodika.kodikalab.teams.studygroup.GroupVisibility;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
@@ -154,7 +155,7 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
             );
         }
 
-        ensureCapacity(group);
+        ensureCapacity(group, "No se puede ingresar a un grupo archivado");
 
         membership.setGroup(group);
         membership.setPractitioner(practitioner);
@@ -351,7 +352,7 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
             );
         }
 
-        ensureCapacity(group);
+        ensureCapacity(group, "No se pueden aceptar integrantes en un grupo que no está activo");
         membership.setStatus(MembershipStatus.ACTIVO);
         membership.setJoinedAt(OffsetDateTime.now());
         membership.setLeftAt(null);
@@ -395,7 +396,7 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
             );
         }
 
-        ensureCapacity(group);
+        ensureCapacity(group, "No se puede readmitir integrantes en un grupo que no está activo");
 
         membership.setStatus(MembershipStatus.ACTIVO);
         membership.setJoinedAt(OffsetDateTime.now());
@@ -453,14 +454,28 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
         }
     }
 
-    /** Bloquea la fila del grupo antes de contar, para que dos ingresos simultáneos no superen el cupo. */
-    private void ensureCapacity(StudyGroup group) {
+    /**
+     * Bloquea la fila del grupo y, ya con el bloqueo, vuelve a leer su estado y su cupo desde la base
+     * (el grupo cargado antes pudo cambiar: un archivado o una reducción de cupo confirmados entre la
+     * lectura y el bloqueo). Recién entonces cuenta los integrantes activos.
+     */
+    private void ensureCapacity(StudyGroup group, String notJoinableMessage) {
         groupRepository.findForUpdate(group.getId());
+        GroupJoinState current = groupRepository.findJoinState(group.getId())
+                .orElseThrow(() -> new NotFoundException("El grupo no existe"));
+
+        if (current.status() != GroupStatus.ACTIVO) {
+            throw new CodedConflictException(
+                    TeamsErrorCode.GROUP_NOT_JOINABLE,
+                    notJoinableMessage
+            );
+        }
+
         long activeMembers = membershipRepository.countByGroupIdAndStatus(
                 group.getId(), MembershipStatus.ACTIVO
         );
 
-        if (activeMembers >= group.getMaxCapacity()) {
+        if (activeMembers >= current.maxCapacity()) {
             throw new CodedConflictException(
                     TeamsErrorCode.GROUP_FULL,
                     "El grupo alcanzo su capacidad maxima"
