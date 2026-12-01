@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 class AgentPromptsTests {
-    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register)[A-Z]\\w+");
+    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register|prepare)[A-Z]\\w+");
 
     private static String prompt(String name) throws IOException {
         return new ClassPathResource("prompts/" + name + ".md").getContentAsString(StandardCharsets.UTF_8);
@@ -27,9 +27,10 @@ class AgentPromptsTests {
     @Test
     void theCatalogAgentsAreTheOnesCoveredHere() {
         var catalog = new AgentCatalog();
-        assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
+        assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.teamsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.TeamsTools.class)).name(),
+                catalog.actionsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.ActionsTools.class)).name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
                 catalog.practiceAgent(mock(PracticeTools.class)).name(), catalog.navigationAgent().name()))
-                .containsExactly("insights", "info", "general", "practice", "navigation");
+                .containsExactly("insights", "teams", "actions", "info", "general", "practice", "navigation");
     }
 
     @Test
@@ -42,7 +43,7 @@ class AgentPromptsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"insights", "info", "general", "practice", "navigation"})
+    @ValueSource(strings = {"insights", "teams", "actions", "info", "general", "practice", "navigation"})
     void everyAgentStatesItsSpecialtyHowItWorksAndItsLimits(String agent) throws IOException {
         assertThat(prompt(agent)).contains("## Especialidad", "## Cómo trabajar", "## Límites");
     }
@@ -60,7 +61,8 @@ class AgentPromptsTests {
     private static void assertNamesExactly(String agent, Class<?> tools) throws IOException {
         var existing = Arrays.stream(tools.getDeclaredMethods())
                 .filter(method -> method.isAnnotationPresent(Tool.class))
-                .map(method -> method.getAnnotation(Tool.class).name()).toList();
+                .map(method -> method.getAnnotation(Tool.class).name().isEmpty() ? method.getName()
+                        : method.getAnnotation(Tool.class).name()).toList();
         assertThat(TOOL_NAME.matcher(prompt(agent)).results().map(match -> match.group()).distinct().toList())
                 .containsExactlyInAnyOrderElementsOf(existing);
     }
@@ -69,6 +71,16 @@ class AgentPromptsTests {
     @ValueSource(strings = {"info", "general", "navigation", "platform"})
     void agentsWithoutToolsDoNotNameAny(String agent) throws IOException {
         assertThat(TOOL_NAME.matcher(prompt(agent)).find()).isFalse();
+    }
+
+    @Test
+    void teamsNamesExactlyItsSearchTool() throws IOException {
+        assertNamesExactly("teams", com.kodika.kodikalab.agent.app.tools.TeamsTools.class);
+    }
+
+    @Test
+    void actionsNamesExactlyItsPreparationTools() throws IOException {
+        assertNamesExactly("actions", com.kodika.kodikalab.agent.app.tools.ActionsTools.class);
     }
 
     @Test

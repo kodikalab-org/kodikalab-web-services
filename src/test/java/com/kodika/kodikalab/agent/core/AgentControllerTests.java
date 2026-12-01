@@ -21,8 +21,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class AgentControllerTests {
+    private final com.kodika.kodikalab.agent.app.actions.ActionService actions = mock(com.kodika.kodikalab.agent.app.actions.ActionService.class);
+    private AgentController controller() { var c = new AgentController(service); c.useActions(actions); return c; }
     private final AgentService service = mock(AgentService.class);
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AgentController(service))
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(controller())
             .setControllerAdvice(new AgentExceptionHandler()).build();
 
     @Test
@@ -61,6 +63,25 @@ class AgentControllerTests {
                 .andExpect(jsonPath("$.message").value("Espera"));
         send("{\"message\":\"x\"}").andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.message").value("No disponible"));
+    }
+
+    @Test
+    void confirmationAndRejectionUseOnlyTheirDedicatedService() throws Exception {
+        var response = new AgentResponse("6d778b44-a0fc-4eb8-bcd1-b6f13f743217", "actions", "Listo", null,null,null,null,null,null);
+        when(actions.confirm(any())).thenReturn(response);
+        when(actions.reject(any())).thenReturn(response);
+        String body = "{\"conversationId\":\"6d778b44-a0fc-4eb8-bcd1-b6f13f743217\",\"actionId\":\"f996dc17-7cd2-4ad1-b5cd-0666e031030f\"}";
+        mvc.perform(post("/agent/confirm").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        mvc.perform(post("/agent/reject").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(actions).confirm(any()); verify(actions).reject(any()); verifyNoInteractions(service);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"conversationId\":\"bad\",\"actionId\":\"bad\"}",
+            "{\"conversationId\":\"6d778b44-a0fc-4eb8-bcd1-b6f13f743217\",\"actionId\":\"f996dc17-7cd2-4ad1-b5cd-0666e031030f\",\"draft\":false}"})
+    void malformedDecisionsAndParameterSubstitutionAreRejected(String body) throws Exception {
+        mvc.perform(post("/agent/confirm").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        verifyNoInteractions(actions,service);
     }
 
     @Test

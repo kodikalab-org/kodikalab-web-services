@@ -2,6 +2,8 @@ package com.kodika.kodikalab.agent.app;
 
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.app.tools.PracticeTools;
+import com.kodika.kodikalab.agent.app.tools.TeamsTools;
+import com.kodika.kodikalab.agent.app.tools.ActionsTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
 import com.kodika.kodikalab.agent.core.AgentService;
 import com.kodika.kodikalab.users.Role;
@@ -24,6 +26,20 @@ public class AgentCatalog {
                 "Rendimiento de un equipo: temas débiles, recomendación de problemas para practicar o asignar y "
                         + "temas por reforzar.",
                 Set.of(Role.COACH), false, List.of(tools));
+    }
+
+    @Bean
+    public AgentDefinition teamsAgent(TeamsTools tools) {
+        return new AgentDefinition("teams",
+                "Buscar grupos de entrenamiento según disponibilidad, nivel y preferencias.",
+                Set.of(Role.PRACTICANTE), false, List.of(tools));
+    }
+
+    @Bean
+    public AgentDefinition actionsAgent(ActionsTools tools) {
+        return new AgentDefinition("actions",
+                "Preparar una acción para que la persona la confirme con un botón: unirse a un grupo (practicante), crear un grupo o registrar un resultado oficial nuevo (coach). No ejecuta nada por sí mismo.",
+                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of(tools));
     }
 
     @Bean

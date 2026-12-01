@@ -31,7 +31,7 @@ class AgentContractTests {
     @Test
     void anExactTeamMatchKeepsAnEmptyListOfDifferences() {
         ResponseData data = new ResponseData();
-        data.setTeams(List.of(new TeamMatchInfo(7, "Algoritmos", "Intermedio", "Sábados", List.of())));
+        data.setTeams(List.of(new TeamMatchInfo(7, "Algoritmos", "Intermedio", "Sábados", 10, 3, false, List.of())));
 
         String json = mapper.writeValueAsString(data.toResponse("c-1", "teams", "Encontré 1 grupo"));
 

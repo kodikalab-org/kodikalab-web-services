@@ -100,6 +100,16 @@ class GroupMembershipServiceTests {
     }
 
     @Test
+    void locksTheGroupBeforeCountingAndSavingMembership() {
+        group.setVisibility(GroupVisibility.PUBLICO);
+        service.requestJoin(10,null);
+        var order = inOrder(groupRepository,membershipRepository);
+        order.verify(groupRepository).findForUpdate(10);
+        order.verify(membershipRepository).countByGroupIdAndStatus(10,MembershipStatus.ACTIVO);
+        order.verify(membershipRepository).save(any());
+    }
+
+    @Test
     void publicGroupAllowsDirectEntry() {
         group.setVisibility(GroupVisibility.PUBLICO);
 

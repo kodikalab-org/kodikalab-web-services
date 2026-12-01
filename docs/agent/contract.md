@@ -1,8 +1,8 @@
 # Contrato del agente de KodikaLab (F1.2)
 
 Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /agent/chat`** con los agentes
-`insights` (temas débiles y recomendación para coaches), `practice` (práctica del practicante), `navigation` y
-`general`; el estado de cada pieza está en la sección 7.
+`insights` (temas débiles y recomendación para coaches), `practice` (práctica del practicante), `teams` (US-15),
+`actions` (US-19), `navigation` y `general`; el estado de cada pieza está en la sección 7.
 
 ## 1. Reglas generales
 
@@ -73,10 +73,10 @@ datos**.
 | Campo | Tipo | Contenido |
 |---|---|---|
 | `agent` | texto | `teams`, `insights`, `practice`, `navigation`, `actions`, `info` o `general` (conversación) |
-| `teams` | lista | `groupId`, `name`, `expectedLevel`, `sessionSchedule`, `differences` (vacía = coincidencia exacta) |
+| `teams` | lista | `groupId`, `name`, `expectedLevel`, `sessionSchedule`, `maxCapacity`, `activeMembers` y `full` (mismo cálculo que `GET /teams`; la búsqueda solo ofrece grupos con cupo), `differences` (vacía = coincidencia exacta) |
 | `problems` | lista | `problemId`, `title`, `url`, `topic`, `difficulty`, `reason`, `source` (`CATALOG` o `CODEFORCES`) y `stage` (`WARMUP`, `LEVEL` o `CHALLENGE`; **se omite** fuera de un plan de concurso) |
 | `chart` | objeto | `title`, `unit`, `labels`, `values` (un valor por etiqueta) |
-| `action` | objeto | `actionId`, `type`, `summary`, `expiresAt` (ISO 8601 con zona) |
+| `action` | objeto | `actionId`, `type`, `summary`, `expiresAt` (ISO 8601 con zona), `status` |
 | `navigation` | objeto | `destination` (clave) y `label`: el frontend debe ir a ese destino |
 | `navigationOptions` | lista | Mismos campos que `navigation`: opciones cuando no queda claro adónde ir |
 
@@ -124,7 +124,11 @@ repetir la solicitud completa con su nombre.
 rondas de tools y reintentos; se comprueba antes de cada llamada al modelo. Además de los 10 mensajes por persona y
 minuto hay un tope global de mensajes simultáneos (`kodikalab.agent.max-concurrent`, 8): al llenarse responde `503`.
 El agente `info` responde «¿Cómo uso KodikaLab?» con una guía estática de la plataforma por rol
-(`prompts/platform.md`); no hay agentes `teams` ni `actions`.
+(`prompts/platform.md`).
+
+Los criterios de búsqueda de grupos (`teams`, US-15) y las propuestas de acciones (`actions`, US-19) se guardan en memoria por
+persona **y** conversación: otra persona u otra conversación no las ve ni puede confirmarlas. Continuar una conversación
+por su `conversationId` conserva el borrador; los turnos guardados viajan también al agente `actions`.
 
 ### 3.1 Historial: formas JSON
 
@@ -284,7 +288,12 @@ proveedor; un error inesperado de una tool no se envía al modelo.
 ```
 
 - Responden `200` con el mismo objeto de la sección 3.
-- Una acción vence y se usa una sola vez: vencida o ya usada responde `409`.
+- Una propuesta vence a los cinco minutos y se ejecuta una sola vez. Una confirmación ya ejecutada devuelve `200`
+  con el resultado conservado durante quince minutos, sin repetir la escritura. Vencida, sustituida, cancelada,
+  fallida o en ejecución responde `409`; una acción ajena o de otra conversación responde `404`.
+- Los cuerpos admiten exclusivamente `conversationId` y `actionId`, ambos UUID. No se aceptan parámetros nuevos.
+- Confirmar y rechazar no consultan Groq. Todas las escrituras requieren el botón; texto y voz no confirman.
+- Las propuestas y los resultados se conservan en memoria por instancia y se pierden al reiniciar; no hay idempotencia persistente ni coordinación entre instancias.
 - Solo puede haber una acción pendiente por conversación.
 
 ## 6. Cómo crear una tool
@@ -325,8 +334,10 @@ respuestas en streaming), debe propagar el contexto de seguridad.
 | `POST /agent/chat`, router, catálogo, protecciones | Funcionando |
 | Agente de conversación `general` | Funcionando |
 | Agente `info` (guía estática de la plataforma) | Funcionando |
+| Agentes `teams` (US-15) y `actions` (US-19) | Funcionando |
 | Historial de conversaciones, tiempo total y tope de concurrencia | Funcionando |
-| Resumen de US-17, confirmaciones, RAG, voz, traducción de mensajes | Pendientes |
+| Propuestas de acciones y criterios de búsqueda de grupos (por persona y conversación, en memoria) | Funcionando |
+| Resumen de US-17, RAG, voz, traducción de mensajes | Pendientes |
 
 `ProblemInfo` y `ToolOutcome` no estaban en la lista de 28 clases de DOC.05: la estructura de KodikaLab tendrá
 30, salvo que el equipo decida otra cosa.

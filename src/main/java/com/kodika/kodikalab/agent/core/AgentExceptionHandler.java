@@ -6,6 +6,10 @@ import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.ServiceUnavailableException;
 import com.kodika.kodikalab.common.exception.TooManyRequestsException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
+import com.kodika.kodikalab.common.exception.BadRequestException;
+import com.kodika.kodikalab.common.exception.ConflictException;
+import com.kodika.kodikalab.common.exception.FieldValidationException;
+import com.kodika.kodikalab.competitions.officialresult.OfficialResultValidationException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -66,5 +70,21 @@ public class AgentExceptionHandler {
 
     private static ResponseEntity<ErrorResponse> error(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(new ErrorResponse(message, Map.of()));
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ErrorResponse> badRequest(BadRequestException exception) { return error(HttpStatus.BAD_REQUEST, exception.getMessage()); }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ErrorResponse> conflict(ConflictException exception) { return error(HttpStatus.CONFLICT, exception.getMessage()); }
+
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<ErrorResponse> fields(FieldValidationException exception) {
+        return ResponseEntity.badRequest().body(new ErrorResponse(exception.getMessage(), exception.getErrors()));
+    }
+
+    @ExceptionHandler(OfficialResultValidationException.class)
+    public ResponseEntity<ErrorResponse> officialFields(OfficialResultValidationException exception) {
+        return ResponseEntity.badRequest().body(new ErrorResponse(exception.getMessage(), exception.getErrors()));
     }
 }
