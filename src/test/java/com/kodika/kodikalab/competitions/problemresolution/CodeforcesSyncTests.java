@@ -1,8 +1,10 @@
 package com.kodika.kodikalab.competitions.problemresolution;
 
+import com.kodika.kodikalab.competitions.competitionaccess.ContestKeyRequiredException;
 import com.kodika.kodikalab.common.exception.ConflictException;
 import com.kodika.kodikalab.competitions.competition.Competition;
 import com.kodika.kodikalab.competitions.competition.CompetitionStatus;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblem;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemRepository;
 import com.kodika.kodikalab.competitions.problemresolution.dto.CodeforcesTarget;
@@ -44,6 +46,7 @@ class CodeforcesSyncTests {
     private final List<ProblemResolution> stored = new ArrayList<>();
     private ProblemResolutionRepository repository;
     private ProblemResolutionService service;
+    private CompetitionAccessService access;
     private PractitionerProfile practitioner;
     private Competition competition;
     private Problem problem;
@@ -55,7 +58,8 @@ class CodeforcesSyncTests {
         var memberships = mock(GroupMembershipService.class);
         var groups = mock(StudyGroupService.class);
         var resolver = mock(CurrentUserResolver.class);
-        service = new ProblemResolutionServiceImpl(repository, assignments, memberships, groups, resolver);
+        access = mock(CompetitionAccessService.class);
+        service = new ProblemResolutionServiceImpl(repository, assignments, memberships, groups, resolver, access);
         var user = new User();
         user.setId(10);
         user.setRole(Role.PRACTICANTE);
@@ -127,6 +131,31 @@ class CodeforcesSyncTests {
     }
 
     @Test
+    void aFinishedCompetitionCannotBeVerifiedNorImported() {
+        competition.setStatus(CompetitionStatus.FINALIZADA);
+
+        assertThatThrownBy(() -> service.codeforcesTarget(1, 50))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("ya finalizó");
+        assertThatThrownBy(() -> service.saveCodeforcesSubmissions(1, 50, List.of(submission(1, 10, "OK", 65))))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("ya finalizó");
+        assertThat(stored).isEmpty();
+    }
+
+    @Test
+    void onlySubmissionsInsideTheContestWindowAreImported() {
+        competition.setEndsAt(START.plusMinutes(300));
+
+        var result = service.saveCodeforcesSubmissions(1, 50, List.of(
+                submission(1, -1, "OK", 65),        // antes del inicio
+                submission(2, 0, "WRONG_ANSWER", 3), // justo al inicio: cuenta
+                submission(3, 300, "OK", 65),        // justo al fin: cuenta
+                submission(4, 301, "OK", 65)));      // después del fin
+
+        assertThat(result.found()).isEqualTo(2);
+        assertThat(stored).extracting(ProblemResolution::getExternalSubmissionId).containsExactly(2L, 3L);
+    }
+
+    @Test
     void storesEverySubmissionOfThatProblemSinceTheStartWithItsRealResult() {
         var result = service.saveCodeforcesSubmissions(1, 50, List.of(
                 submission(2, 20, "OK", 65),
@@ -176,5 +205,16 @@ class CodeforcesSyncTests {
         assertThatThrownBy(() -> service.registerManualAccepted(1, 50, new ManualResolutionRequest("Java 21", null)))
                 .isInstanceOf(ConflictException.class).hasMessageContaining("Codeforces");
         verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aLockedContestCannotBeVerified() {
+        org.mockito.Mockito.doThrow(new ContestKeyRequiredException()).when(access).requireAccess(
+                org.mockito.ArgumentMatchers.<Competition>any(), org.mockito.ArgumentMatchers.any());
+
+        assertThatThrownBy(() -> service.codeforcesTarget(1, 50)).isInstanceOf(ContestKeyRequiredException.class);
+        assertThatThrownBy(() -> service.saveCodeforcesSubmissions(1, 50, List.of(submission(1, 10, "OK", 65))))
+                .isInstanceOf(ContestKeyRequiredException.class);
+        assertThat(stored).isEmpty();
     }
 }

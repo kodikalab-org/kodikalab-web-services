@@ -2,6 +2,7 @@ package com.kodika.kodikalab.competitions.problemresolution;
 
 import com.kodika.kodikalab.common.exception.FieldValidationException;
 import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.competitions.problemresolution.dto.CodeforcesImport;
 import com.kodika.kodikalab.competitions.problemresolution.dto.CodeforcesTarget;
 import com.kodika.kodikalab.problems.codeforces.CodeforcesProblemCode;
@@ -47,16 +48,19 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
     private final GroupMembershipService membershipService;
     private final StudyGroupService groupService;
     private final CurrentUserResolver currentUserResolver;
+    private final CompetitionAccessService accessService;
 
     public ProblemResolutionServiceImpl(ProblemResolutionRepository problemResolutionRepository,
                                         CompetitionProblemRepository assignmentRepository,
                                         GroupMembershipService membershipService, StudyGroupService groupService,
-                                        CurrentUserResolver currentUserResolver) {
+                                        CurrentUserResolver currentUserResolver,
+                                        CompetitionAccessService accessService) {
         this.problemResolutionRepository = problemResolutionRepository;
         this.assignmentRepository = assignmentRepository;
         this.membershipService = membershipService;
         this.groupService = groupService;
         this.currentUserResolver = currentUserResolver;
+        this.accessService = accessService;
     }
 
     @Override
@@ -88,6 +92,9 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         if (assignment.getCompetition().getStatus() == CompetitionStatus.PROGRAMADA) {
             throw new ConflictException(
                     "La competencia aún no ha comenzado: el coach debe iniciarla antes de registrar resoluciones");
+        }
+        if (assignment.getCompetition().getStatus() == CompetitionStatus.FINALIZADA) {
+            throw new ConflictException("La competencia ya finalizó: no se pueden registrar más resoluciones");
         }
         if (assignment.getProblem().getSourcePlatform() == SourcePlatform.CODEFORCES) {
             throw new ConflictException(
@@ -130,11 +137,13 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
                 stored.put(resolution.getExternalSubmissionId(), resolution);
             }
         }
+        OffsetDateTime until = eligibility.assignment().getCompetition().getEndsAt();
         List<CodeforcesSubmission> matching = submissions.stream()
                 .filter(submission -> submission.id() != null
                         && Integer.valueOf(target.contestId()).equals(submission.contestId())
                         && target.index().equalsIgnoreCase(submission.index())
-                        && submission.creationTimeSeconds() >= target.since().toEpochSecond())
+                        && submission.creationTimeSeconds() >= target.since().toEpochSecond()
+                        && (until == null || submission.creationTimeSeconds() <= until.toEpochSecond()))
                 .sorted(Comparator.comparingLong(CodeforcesSubmission::creationTimeSeconds))
                 .toList();
         int imported = 0;
@@ -184,6 +193,9 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         if (competition.getStatus() == CompetitionStatus.PROGRAMADA) {
             throw new ConflictException(
                     "La competencia aún no ha comenzado: el coach debe iniciarla antes de verificar envíos");
+        }
+        if (competition.getStatus() == CompetitionStatus.FINALIZADA) {
+            throw new ConflictException("La competencia ya finalizó: no se pueden verificar más envíos");
         }
         var problem = eligibility.assignment().getProblem();
         if (problem.getSourcePlatform() != SourcePlatform.CODEFORCES) {
@@ -239,6 +251,7 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         CompetitionProblem assignment = assignmentRepository.findById(competitionProblemId)
                 .orElseThrow(() -> new NotFoundException("El problema no está asignado a una competencia existente"));
         validateAssignment(teamId, competitionProblemId, assignment);
+        accessService.requireAccess(assignment.getCompetition(), user);
         return new Eligibility(membership, assignment);
     }
 

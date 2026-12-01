@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,12 @@ public class NavigationWorkflow {
     /** @return the message for the user; the destination or the options are left in {@code data} */
     public String navigate(ChatModel model, String instructions, String message, Role role, ResponseData data,
                            Advisor... advisors) {
+        return navigate(model, instructions, message, List.of(), role, data, advisors);
+    }
+
+    /** @param history recent turns, so "and the other one?" resolves against the section just discussed */
+    public String navigate(ChatModel model, String instructions, String message, List<Message> history, Role role,
+                           ResponseData data, Advisor... advisors) {
         var converter = new BeanOutputConverter<>(NavigationDecision.class);
         String destinations = Arrays.stream(NavigationDestination.values())
                 .map(destination -> "- " + destination.name() + ": " + destination.meaning()
@@ -31,6 +38,7 @@ public class NavigationWorkflow {
                 .collect(Collectors.joining("\n"));
         String answer = ChatClient.create(model).prompt().advisors(advisors)
                 .system(instructions + "\n\nDestinations:\n" + destinations + "\n\n" + converter.getFormat())
+                .messages(history)
                 .user(message)
                 .call()
                 .content();

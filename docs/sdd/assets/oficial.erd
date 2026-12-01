@@ -47,7 +47,10 @@
       "t_problema_tema",
       "xqI0Y224rco0ts20q7sSH",
       "t_ranking_equipo_actual",
-      "t_resultado_oficial_competencia"
+      "t_resultado_oficial_competencia",
+      "t_conversacion_agente",
+      "t_mensaje_agente",
+      "t_competencia_acceso"
     ],
     "relationshipIds": [
       "rel_usr_coa",
@@ -65,7 +68,11 @@
       "_sV7OqJzssR3loW4PSNws",
       "xeaG--WQjGdCAeLxi0mYB",
       "rel_ret_grp",
-      "rel_cmp_roc"
+      "rel_cmp_roc",
+      "rel_usr_cag",
+      "rel_cag_mag",
+      "rel_cmp_acc",
+      "rel_usr_acc"
     ],
     "indexIds": [
       "ix_pg_unique",
@@ -643,6 +650,99 @@
           "y": -430,
           "zIndex": 25,
           "widthName": 172,
+          "widthComment": 546,
+          "color": ""
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "t_conversacion_agente": {
+        "id": "t_conversacion_agente",
+        "name": "conversacion_agente",
+        "comment": "Extensión aprobada: historial de conversaciones del asistente de IA, por usuario.",
+        "columnIds": [
+          "c_cag_id",
+          "c_cag_uid",
+          "c_cag_tit",
+          "c_cag_cre",
+          "c_cag_act"
+        ],
+        "seqColumnIds": [
+          "c_cag_id",
+          "c_cag_uid",
+          "c_cag_tit",
+          "c_cag_cre",
+          "c_cag_act"
+        ],
+        "ui": {
+          "x": 2000.591,
+          "y": 200,
+          "zIndex": 26,
+          "widthName": 172,
+          "widthComment": 546,
+          "color": ""
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "t_mensaje_agente": {
+        "id": "t_mensaje_agente",
+        "name": "mensaje_agente",
+        "comment": "Extensión aprobada: mensajes de una conversación del asistente de IA.",
+        "columnIds": [
+          "c_mag_id",
+          "c_mag_cid",
+          "c_mag_rol",
+          "c_mag_con",
+          "c_mag_pay",
+          "c_mag_cre"
+        ],
+        "seqColumnIds": [
+          "c_mag_id",
+          "c_mag_cid",
+          "c_mag_rol",
+          "c_mag_con",
+          "c_mag_pay",
+          "c_mag_cre"
+        ],
+        "ui": {
+          "x": 2400.591,
+          "y": 200,
+          "zIndex": 26,
+          "widthName": 172,
+          "widthComment": 546,
+          "color": ""
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "t_competencia_acceso": {
+        "id": "t_competencia_acceso",
+        "name": "competencia_acceso",
+        "comment": "Extensión aprobada: acceso concedido a una competencia PRIVADO_PASS tras validar su clave; única por (competencia, usuario).",
+        "columnIds": [
+          "c_acc_id",
+          "c_acc_cid",
+          "c_acc_uid",
+          "c_acc_con"
+        ],
+        "seqColumnIds": [
+          "c_acc_id",
+          "c_acc_cid",
+          "c_acc_uid",
+          "c_acc_con"
+        ],
+        "ui": {
+          "x": 2400.591,
+          "y": -430,
+          "zIndex": 26,
+          "widthName": 160,
           "widthComment": 546,
           "color": ""
         },
@@ -2980,6 +3080,300 @@
           "updateAt": 1793735106996,
           "createAt": 1793735106996
         }
+      },
+      "c_cag_id": {
+        "id": "c_cag_id",
+        "tableId": "t_conversacion_agente",
+        "name": "id",
+        "comment": "PK (UUID); es el conversationId del chat",
+        "dataType": "UUID",
+        "default": "",
+        "options": 10,
+        "ui": {
+          "keys": 1,
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_cag_uid": {
+        "id": "c_cag_uid",
+        "tableId": "t_conversacion_agente",
+        "name": "usuario_id",
+        "comment": "FK a usuario.id; dueño de la conversación",
+        "dataType": "INT",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 2,
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_cag_tit": {
+        "id": "c_cag_tit",
+        "tableId": "t_conversacion_agente",
+        "name": "titulo",
+        "comment": "Título; por defecto, el inicio del primer mensaje",
+        "dataType": "VARCHAR(120)",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_cag_cre": {
+        "id": "c_cag_cre",
+        "tableId": "t_conversacion_agente",
+        "name": "creado_en",
+        "comment": "Fecha de creación",
+        "dataType": "TIMESTAMP WITH TIME ZONE",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_cag_act": {
+        "id": "c_cag_act",
+        "tableId": "t_conversacion_agente",
+        "name": "actualizado_en",
+        "comment": "Fecha del último mensaje",
+        "dataType": "TIMESTAMP WITH TIME ZONE",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_mag_id": {
+        "id": "c_mag_id",
+        "tableId": "t_mensaje_agente",
+        "name": "id",
+        "comment": "PK",
+        "dataType": "BIGINT",
+        "default": "",
+        "options": 11,
+        "ui": {
+          "keys": 1,
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_mag_cid": {
+        "id": "c_mag_cid",
+        "tableId": "t_mensaje_agente",
+        "name": "conversacion_id",
+        "comment": "FK a conversacion_agente.id",
+        "dataType": "UUID",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 2,
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_mag_rol": {
+        "id": "c_mag_rol",
+        "tableId": "t_mensaje_agente",
+        "name": "rol",
+        "comment": "USER o ASSISTANT",
+        "dataType": "VARCHAR(20)",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_mag_con": {
+        "id": "c_mag_con",
+        "tableId": "t_mensaje_agente",
+        "name": "contenido",
+        "comment": "Texto del mensaje",
+        "dataType": "TEXT",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_mag_pay": {
+        "id": "c_mag_pay",
+        "tableId": "t_mensaje_agente",
+        "name": "payload",
+        "comment": "Respuesta estructurada del asistente (JSON) para volver a dibujarla",
+        "dataType": "TEXT",
+        "default": "",
+        "options": 0,
+        "ui": {
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_mag_cre": {
+        "id": "c_mag_cre",
+        "tableId": "t_mensaje_agente",
+        "name": "creado_en",
+        "comment": "Fecha del mensaje",
+        "dataType": "TIMESTAMP WITH TIME ZONE",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "widthName": 80,
+          "widthComment": 300,
+          "widthDataType": 60,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      }
+,
+      "c_acc_id": {
+        "id": "c_acc_id",
+        "tableId": "t_competencia_acceso",
+        "name": "id",
+        "comment": "PK",
+        "dataType": "SERIAL",
+        "default": "",
+        "options": 11,
+        "ui": {
+          "keys": 1,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_acc_cid": {
+        "id": "c_acc_cid",
+        "tableId": "t_competencia_acceso",
+        "name": "competencia_id",
+        "comment": "FK a competencia.id; UNIQUE(competencia_id, usuario_id)",
+        "dataType": "INT",
+        "default": "",
+        "options": 12,
+        "ui": {
+          "keys": 2,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_acc_uid": {
+        "id": "c_acc_uid",
+        "tableId": "t_competencia_acceso",
+        "name": "usuario_id",
+        "comment": "FK a usuario.id",
+        "dataType": "INT",
+        "default": "",
+        "options": 12,
+        "ui": {
+          "keys": 2,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "c_acc_con": {
+        "id": "c_acc_con",
+        "tableId": "t_competencia_acceso",
+        "name": "concedido_en",
+        "comment": "Momento en que el usuario validó la clave",
+        "dataType": "TIMESTAMP WITH TIME ZONE",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 0,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
       }
     },
     "relationshipEntities": {
@@ -3575,6 +3969,127 @@
             "c_roc_cid"
           ],
           "x": 2100.591,
+          "y": -110,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "rel_usr_cag": {
+        "id": "rel_usr_cag",
+        "identification": false,
+        "relationshipType": 8,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_usuario",
+          "columnIds": [
+            "c_usr_id"
+          ],
+          "x": 2100.591,
+          "y": 300,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_conversacion_agente",
+          "columnIds": [
+            "c_cag_uid"
+          ],
+          "x": 2100.591,
+          "y": 250,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "rel_cag_mag": {
+        "id": "rel_cag_mag",
+        "identification": false,
+        "relationshipType": 8,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_conversacion_agente",
+          "columnIds": [
+            "c_cag_id"
+          ],
+          "x": 2100.591,
+          "y": 300,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_mensaje_agente",
+          "columnIds": [
+            "c_mag_cid"
+          ],
+          "x": 2100.591,
+          "y": 250,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      }
+,
+      "rel_cmp_acc": {
+        "id": "rel_cmp_acc",
+        "identification": false,
+        "relationshipType": 4,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_competencia",
+          "columnIds": [
+            "c_cmp_id"
+          ],
+          "x": 2400.591,
+          "y": -62.0075,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_competencia_acceso",
+          "columnIds": [
+            "c_acc_cid"
+          ],
+          "x": 2400.591,
+          "y": -110,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606566,
+          "createAt": 1791609606566
+        }
+      },
+      "rel_usr_acc": {
+        "id": "rel_usr_acc",
+        "identification": false,
+        "relationshipType": 4,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_usuario",
+          "columnIds": [
+            "c_usr_id"
+          ],
+          "x": 2400.591,
+          "y": -62.0075,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_competencia_acceso",
+          "columnIds": [
+            "c_acc_uid"
+          ],
+          "x": 2400.591,
           "y": -110,
           "direction": 8
         },

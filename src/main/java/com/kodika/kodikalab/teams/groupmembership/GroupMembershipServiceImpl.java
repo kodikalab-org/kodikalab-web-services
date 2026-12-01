@@ -7,7 +7,11 @@ import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.profiles.practitioner.PractitionerProfile;
 import com.kodika.kodikalab.profiles.practitioner.PractitionerProfileService;
+import com.kodika.kodikalab.teams.error.CodedConflictException;
+import com.kodika.kodikalab.teams.error.CodedForbiddenException;
+import com.kodika.kodikalab.teams.error.TeamsErrorCode;
 import com.kodika.kodikalab.teams.groupmembership.dto.GroupMemberData;
+import com.kodika.kodikalab.teams.studygroup.GroupJoinState;
 import com.kodika.kodikalab.teams.studygroup.GroupStatus;
 import com.kodika.kodikalab.teams.studygroup.GroupVisibility;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
@@ -107,13 +111,15 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
         Integer groupId = group.getId();
 
         if (group.getStatus() == GroupStatus.BORRADOR) {
-            throw new ConflictException(
+            throw new CodedConflictException(
+                    TeamsErrorCode.GROUP_NOT_JOINABLE,
                     "El grupo todavía no está publicado"
             );
         }
 
         if (group.getStatus() != GroupStatus.ACTIVO) {
-            throw new ConflictException(
+            throw new CodedConflictException(
+                    TeamsErrorCode.GROUP_NOT_JOINABLE,
                     "No se puede ingresar a un grupo archivado"
             );
         }
@@ -128,23 +134,28 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
                 .orElseGet(GroupMembership::new);
 
         if (membership.getStatus() == MembershipStatus.ACTIVO) {
-            throw new ConflictException("Ya perteneces a este grupo");
+            throw new CodedConflictException(
+                    TeamsErrorCode.ALREADY_MEMBER,
+                    "Ya perteneces a este grupo"
+            );
         }
 
         if (membership.getStatus() == MembershipStatus.PENDIENTE
                 || membership.getStatus() == MembershipStatus.ACLARACION_SOLICITADA) {
-            throw new ConflictException(
+            throw new CodedConflictException(
+                    TeamsErrorCode.REQUEST_PENDING,
                     "Ya tienes una solicitud pendiente para este grupo"
             );
         }
 
         if (membership.getStatus() == MembershipStatus.EXPULSADO) {
-            throw new ForbiddenException(
+            throw new CodedForbiddenException(
+                    TeamsErrorCode.MEMBER_EXPELLED,
                     "Un practicante expulsado no puede volver a ingresar"
             );
         }
 
-        ensureCapacity(group);
+        ensureCapacity(group, "No se puede ingresar a un grupo archivado");
 
         membership.setGroup(group);
         membership.setPractitioner(practitioner);
@@ -292,6 +303,34 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
     }
 
     @Override
+    @Transactional
+    public GroupMembership leave(Integer groupId) {
+        User user = currentUserResolver.currentUser();
+
+        if (user.getRole() != Role.PRACTICANTE) {
+            throw new ForbiddenException("Solo los practicantes pueden salir de un grupo");
+        }
+
+        groupRepository.findById(groupId)
+                .orElseThrow(() -> new NotFoundException("El grupo no existe"));
+
+        GroupMembership membership = membershipRepository.findForUpdate(groupId, user.getId())
+                .orElseThrow(() -> new NotFoundException("No tienes una membresía en este grupo"));
+
+        if (membership.getStatus() != MembershipStatus.ACTIVO) {
+            throw new CodedConflictException(
+                    TeamsErrorCode.NOT_ACTIVE_MEMBER,
+                    "Solo puedes salir de un grupo del que eres integrante activo"
+            );
+        }
+
+        membership.setStatus(MembershipStatus.RETIRADO);
+        membership.setLeftAt(OffsetDateTime.now());
+
+        return membershipRepository.save(membership);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<GroupMemberData> findMembersByTeamId(Integer teamId) {
         return membershipRepository.findMembersByTeamId(teamId);
@@ -307,12 +346,13 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
         requirePending(membership);
 
         if (group.getStatus() != GroupStatus.ACTIVO) {
-            throw new ConflictException(
+            throw new CodedConflictException(
+                    TeamsErrorCode.GROUP_NOT_JOINABLE,
                     "No se pueden aceptar integrantes en un grupo que no está activo"
             );
         }
 
-        ensureCapacity(group);
+        ensureCapacity(group, "No se pueden aceptar integrantes en un grupo que no está activo");
         membership.setStatus(MembershipStatus.ACTIVO);
         membership.setJoinedAt(OffsetDateTime.now());
         membership.setLeftAt(null);
@@ -350,12 +390,13 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
         }
 
         if (group.getStatus() != GroupStatus.ACTIVO) {
-            throw new ConflictException(
+            throw new CodedConflictException(
+                    TeamsErrorCode.GROUP_NOT_JOINABLE,
                     "No se puede readmitir integrantes en un grupo que no está activo"
             );
         }
 
-        ensureCapacity(group);
+        ensureCapacity(group, "No se puede readmitir integrantes en un grupo que no está activo");
 
         membership.setStatus(MembershipStatus.ACTIVO);
         membership.setJoinedAt(OffsetDateTime.now());
@@ -413,13 +454,30 @@ public class GroupMembershipServiceImpl implements GroupMembershipService {
         }
     }
 
-    private void ensureCapacity(StudyGroup group) {
+    /**
+     * Bloquea la fila del grupo y, ya con el bloqueo, vuelve a leer su estado y su cupo desde la base
+     * (el grupo cargado antes pudo cambiar: un archivado o una reducción de cupo confirmados entre la
+     * lectura y el bloqueo). Recién entonces cuenta los integrantes activos.
+     */
+    private void ensureCapacity(StudyGroup group, String notJoinableMessage) {
+        groupRepository.findForUpdate(group.getId());
+        GroupJoinState current = groupRepository.findJoinState(group.getId())
+                .orElseThrow(() -> new NotFoundException("El grupo no existe"));
+
+        if (current.status() != GroupStatus.ACTIVO) {
+            throw new CodedConflictException(
+                    TeamsErrorCode.GROUP_NOT_JOINABLE,
+                    notJoinableMessage
+            );
+        }
+
         long activeMembers = membershipRepository.countByGroupIdAndStatus(
                 group.getId(), MembershipStatus.ACTIVO
         );
 
-        if (activeMembers >= group.getMaxCapacity()) {
-            throw new ConflictException(
+        if (activeMembers >= current.maxCapacity()) {
+            throw new CodedConflictException(
+                    TeamsErrorCode.GROUP_FULL,
                     "El grupo alcanzo su capacidad maxima"
             );
         }

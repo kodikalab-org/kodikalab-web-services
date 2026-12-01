@@ -49,8 +49,7 @@ class AgentWiringTests {
 
             assertThat(context.getBean(AgentService.class)).isNotNull();
             assertThat(context.getBeansOfType(AgentDefinition.class).values()).extracting(AgentDefinition::name)
-                    .containsExactlyInAnyOrder("insights", "teams", "actions", "info", "general", "practice",
-                            "navigation");
+                    .containsExactlyInAnyOrder("insights", "info", "general", "practice", "navigation");
         }
     }
 

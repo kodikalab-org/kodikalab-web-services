@@ -1,12 +1,15 @@
 
 package com.kodika.kodikalab.teams;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.kodika.kodikalab.common.exception.BadRequestException;
 import com.kodika.kodikalab.common.exception.ConflictException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.TooManyRequestsException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
+import com.kodika.kodikalab.teams.error.CodedException;
+import com.kodika.kodikalab.teams.error.TeamsErrorCode;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -19,13 +22,18 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = StudyGroupController.class)
+@RestControllerAdvice(assignableTypes = {StudyGroupController.class, GroupHubController.class})
 public class TeamsExceptionHandler {
 
+    /** {@code code} solo se incluye cuando el fallo tiene un código estable de {@link TeamsErrorCode}. */
     public record ErrorResponse(
             String message,
-            Map<String, String> errors
+            Map<String, String> errors,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String code
     ) {
+        public ErrorResponse(String message, Map<String, String> errors) {
+            this(message, errors, null);
+        }
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -86,7 +94,7 @@ public class TeamsExceptionHandler {
     @ExceptionHandler(ForbiddenException.class)
     public ResponseEntity<ErrorResponse> forbidden(
             ForbiddenException exception) {
-        return error(HttpStatus.FORBIDDEN, exception.getMessage());
+        return error(HttpStatus.FORBIDDEN, exception.getMessage(), codeOf(exception));
     }
 
     @ExceptionHandler(NotFoundException.class)
@@ -104,13 +112,24 @@ public class TeamsExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ErrorResponse> conflict(
             ConflictException exception) {
-        return error(HttpStatus.CONFLICT, exception.getMessage());
+        return error(HttpStatus.CONFLICT, exception.getMessage(), codeOf(exception));
     }
 
     private ResponseEntity<ErrorResponse> error(
             HttpStatus status,
             String message) {
+        return error(status, message, null);
+    }
+
+    private ResponseEntity<ErrorResponse> error(
+            HttpStatus status,
+            String message,
+            TeamsErrorCode code) {
         return ResponseEntity.status(status)
-                .body(new ErrorResponse(message, Map.of()));
+                .body(new ErrorResponse(message, Map.of(), code == null ? null : code.name()));
+    }
+
+    private static TeamsErrorCode codeOf(RuntimeException exception) {
+        return exception instanceof CodedException coded ? coded.errorCode() : null;
     }
 }

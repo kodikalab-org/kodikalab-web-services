@@ -51,6 +51,7 @@ class OficialErdFileTests {
             case "SERIAL", "INT", "INTEGER" -> "integer";
             case "TIMESTAMP WITH TIME ZONE" -> "timestamp with time zone";
             case "TEXT" -> "text";
+            case "UUID" -> "uuid";
             case "BIGINT" -> "bigint";
             case "JSONB" -> "jsonb";
             case "TEXT[]" -> "ARRAY";
@@ -117,7 +118,9 @@ class OficialErdFileTests {
     void extensionTablesAreDocumentedAsApprovedExtensions() {
         for (JsonNode table : visible("tableIds", "tableEntities")) {
             String name = table.get("name").asString();
-            if (name.equals("ranking_equipo_actual") || name.equals("resultado_oficial_competencia")) {
+            if (name.equals("ranking_equipo_actual") || name.equals("resultado_oficial_competencia")
+                    || name.equals("conversacion_agente") || name.equals("mensaje_agente")
+                    || name.equals("competencia_acceso")) {
                 assertThat(table.get("comment").asString()).as("comentario de %s", name).startsWith("Extensión aprobada");
             }
         }

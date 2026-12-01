@@ -11,9 +11,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Los agentes de KodikaLab: especializados, uno de navegación y uno de conversación. El router lee sus descripciones. Para activar uno, su responsable le agrega tools (el
- * agente {@code info} necesitará además que el orquestador active el RAG). Sin tools, el agente de conversación
- * explica que aún no está disponible.
+ * Los agentes de KodikaLab: especializados, uno de navegación y uno de conversación. El router lee sus descripciones,
+ * así que solo hay agentes que funcionan. {@code info} no tiene tools: el agente de conversación responde con la guía
+ * estática de la plataforma ({@code prompts/platform.md}).
  */
 @Configuration
 public class AgentCatalog {
@@ -22,28 +22,14 @@ public class AgentCatalog {
     public AgentDefinition insightsAgent(InsightTools tools) {
         return new AgentDefinition("insights",
                 "Rendimiento de un equipo: temas débiles, recomendación de problemas para practicar o asignar y "
-                        + "resumen de preparación antes de una competencia.",
+                        + "temas por reforzar.",
                 Set.of(Role.COACH), false, List.of(tools));
-    }
-
-    @Bean
-    public AgentDefinition teamsAgent() {
-        return new AgentDefinition("teams",
-                "Buscar grupos de entrenamiento según disponibilidad, nivel y preferencias.",
-                Set.of(Role.PRACTICANTE), false, List.of());
-    }
-
-    @Bean
-    public AgentDefinition actionsAgent() {
-        return new AgentDefinition("actions",
-                "Ejecutar una acción en la plataforma: unirse a un grupo, crear un grupo o registrar un resultado.",
-                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of());
     }
 
     @Bean
     public AgentDefinition infoAgent() {
         return new AgentDefinition("info",
-                "Preguntas sobre las políticas de KodikaLab y cómo usar la plataforma.",
+                "Cómo usar KodikaLab: qué secciones y funciones tiene la plataforma y para qué sirve cada una.",
                 Set.of(Role.COACH, Role.PRACTICANTE), true, List.of());
     }
 

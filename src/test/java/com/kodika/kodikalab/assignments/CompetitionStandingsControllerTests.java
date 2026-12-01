@@ -107,4 +107,27 @@ class CompetitionStandingsControllerTests {
     void rejectsANonNumericIdWithHttp400() throws Exception {
         mvc.perform(get("/competitions/abc/standings")).andExpect(status().isBadRequest());
     }
+
+    @Test
+    void exposesBalloonColorFirstSolveAndTheFreezeFlags() throws Exception {
+        when(standings.standings(5)).thenReturn(new CompetitionStandingsResponse(5, 3, "Semanal 12",
+                CompetitionStatus.EN_CURSO, PenaltyRule.ICPC_20_MIN, START, START.plusHours(5),
+                List.of(new ProblemInfo(11, "A", "Watermelon", 100, "#E53935")),
+                List.of(new Row(1, 7, "Ana Pérez", 1, 100, 12, List.of(
+                        new Cell(11, "A", AssignmentStatus.RESUELTO, 1, 12, true))),
+                        new Row(2, 8, "Beto Ríos", 0, 0, 0, List.of(
+                                new Cell(11, "A", AssignmentStatus.FROZEN, 2, null, false)))),
+                true, START.plusHours(4), false));
+
+        mvc.perform(get("/competitions/5/standings"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.frozen").value(true))
+                .andExpect(jsonPath("$.liveView").value(false))
+                .andExpect(jsonPath("$.freezeStartsAt").exists())
+                .andExpect(jsonPath("$.problems[0].balloonColor").value("#E53935"))
+                .andExpect(jsonPath("$.rows[0].cells[0].firstSolve").value(true))
+                .andExpect(jsonPath("$.rows[1].cells[0].result").value("FROZEN"))
+                .andExpect(jsonPath("$.rows[1].cells[0].attempts").value(2))
+                .andExpect(jsonPath("$.rows[1].cells[0].minutes").doesNotExist());
+    }
 }

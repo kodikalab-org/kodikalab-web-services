@@ -17,7 +17,8 @@ public interface ProblemResolutionRepository extends JpaRepository<ProblemResolu
 
     @Query("""
             select new com.kodika.kodikalab.competitions.problemresolution.dto.TeamResolutionData(
-                r.id, m.id, mg.id, cp.id, c.id, cg.id, p.id, r.verdict)
+                r.id, m.id, mg.id, cp.id, c.id, cg.id, p.id, r.verdict, r.submittedAt, c.status, c.endsAt,
+                c.scoreboardFreezeMinutes)
             from ProblemResolution r
             left join r.membership m
             left join m.group mg
