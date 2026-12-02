@@ -1,6 +1,7 @@
 package com.kodika.kodikalab.agent.core;
 
 import com.kodika.kodikalab.agent.history.AgentConversationController;
+import com.kodika.kodikalab.agent.knowledge.KnowledgeController;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.ServiceUnavailableException;
@@ -20,7 +21,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Errores del chat con el cuerpo {@code {message, errors}} del resto de la API. */
-@RestControllerAdvice(assignableTypes = {AgentController.class, AgentConversationController.class})
+@RestControllerAdvice(assignableTypes = {AgentController.class, AgentConversationController.class, KnowledgeController.class})
 public class AgentExceptionHandler {
     public record ErrorResponse(String message, Map<String, String> errors) {
     }
