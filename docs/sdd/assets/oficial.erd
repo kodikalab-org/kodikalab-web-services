@@ -50,7 +50,8 @@
       "t_resultado_oficial_competencia",
       "t_conversacion_agente",
       "t_mensaje_agente",
-      "t_competencia_acceso"
+      "t_competencia_acceso",
+      "t_fragmento_conocimiento"
     ],
     "relationshipIds": [
       "rel_usr_coa",
@@ -749,6 +750,35 @@
         "meta": {
           "updateAt": 1791609606566,
           "createAt": 1791609606566
+        }
+      },
+      "t_fragmento_conocimiento": {
+        "id": "t_fragmento_conocimiento",
+        "name": "fragmento_conocimiento",
+        "comment": "Extensión aprobada: conocimiento del asistente (preguntas frecuentes de la plataforma y recursos académicos en PDF) en una sola tabla vectorial de Spring AI PgVectorStore; sin llaves foráneas.",
+        "columnIds": [
+          "c_fcn_id",
+          "c_fcn_con",
+          "c_fcn_met",
+          "c_fcn_emb"
+        ],
+        "seqColumnIds": [
+          "c_fcn_id",
+          "c_fcn_con",
+          "c_fcn_met",
+          "c_fcn_emb"
+        ],
+        "ui": {
+          "x": 2400.591,
+          "y": -130,
+          "zIndex": 27,
+          "widthName": 190,
+          "widthComment": 546,
+          "color": ""
+        },
+        "meta": {
+          "updateAt": 1796255000000,
+          "createAt": 1796255000000
         }
       }
     },
@@ -3373,6 +3403,86 @@
         "meta": {
           "updateAt": 1791609606566,
           "createAt": 1791609606566
+        }
+      },
+      "c_fcn_id": {
+        "id": "c_fcn_id",
+        "tableId": "t_fragmento_conocimiento",
+        "name": "id",
+        "comment": "PK uuid generado por PgVectorStore",
+        "dataType": "UUID",
+        "default": "uuid_generate_v4()",
+        "options": 10,
+        "ui": {
+          "keys": 1,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1796255000000,
+          "createAt": 1796255000000
+        }
+      },
+      "c_fcn_con": {
+        "id": "c_fcn_con",
+        "tableId": "t_fragmento_conocimiento",
+        "name": "content",
+        "comment": "Texto del fragmento (pregunta y respuesta de una FAQ o un trozo de una página de un PDF)",
+        "dataType": "TEXT",
+        "default": "",
+        "options": 0,
+        "ui": {
+          "keys": 0,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1796255000000,
+          "createAt": 1796255000000
+        }
+      },
+      "c_fcn_met": {
+        "id": "c_fcn_met",
+        "tableId": "t_fragmento_conocimiento",
+        "name": "metadata",
+        "comment": "JSON: type (FAQ o RECURSO), documentId, title, source, topics, topicLabels, difficulty (PRINCIPIANTE, INTERMEDIO o AVANZADO), page, chunkIndex, uploadedBy, uploadedByName, contentHash, createdAt",
+        "dataType": "JSON",
+        "default": "",
+        "options": 0,
+        "ui": {
+          "keys": 0,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1796255000000,
+          "createAt": 1796255000000
+        }
+      },
+      "c_fcn_emb": {
+        "id": "c_fcn_emb",
+        "tableId": "t_fragmento_conocimiento",
+        "name": "embedding",
+        "comment": "Vector de 512 dimensiones (kodikalab.knowledge.dimensions); índice HNSW de coseno",
+        "dataType": "VECTOR(512)",
+        "default": "",
+        "options": 0,
+        "ui": {
+          "keys": 0,
+          "widthName": 90,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1796255000000,
+          "createAt": 1796255000000
         }
       }
     },

@@ -143,7 +143,18 @@ class ErdSchemaIntegrationTests {
         ERD.put("competencia_acceso", List.of(
                 col("id", INT, null, NOT_NULL), col("competencia_id", INT, null, NOT_NULL),
                 col("usuario_id", INT, null, NOT_NULL), col("concedido_en", TIMESTAMPTZ, null, NOT_NULL)));
+        // Extensión aprobada: tabla de Spring AI PgVectorStore (id uuid, content, metadata json, embedding vector(512)).
+        ERD.put("fragmento_conocimiento", List.of(
+                col("id", UUID_TYPE, null, NOT_NULL, "uuid_generate_v4"), col("content", "text", null, NULL),
+                col("metadata", "json", null, NULL), col("embedding", "USER-DEFINED", null, NULL)));
     }
+
+    /**
+     * Tablas del ERD que no son entidades JPA y por eso Hibernate no genera: la tabla vectorial del conocimiento la
+     * crea Spring AI PgVectorStore. {@code KnowledgeMigrationIntegrationTests} comprueba que su script coincide con lo
+     * que PgVectorStore crea; aquí solo se exige que el ERD la declare.
+     */
+    static final java.util.Set<String> NOT_JPA = java.util.Set.of("fragmento_conocimiento");
 
     /** Relaciones visibles del ERD: tabla.columna -> tabla_referenciada.columna. */
     static final List<String> FOREIGN_KEYS = List.of(
@@ -187,6 +198,7 @@ class ErdSchemaIntegrationTests {
         registry.add("spring.jpa.properties.hibernate.default_schema", () -> SCHEMA);
         registry.add("spring.datasource.hikari.connection-init-sql", () -> "SET search_path TO " + SCHEMA);
         registry.add("spring.jpa.show-sql", () -> "false");
+        registry.add("kodikalab.knowledge.initialize-schema", () -> "false");
     }
 
     @AfterAll
@@ -202,12 +214,15 @@ class ErdSchemaIntegrationTests {
     void generatesExactlyTheVisibleErdTables() {
         assertThat(query("SELECT table_name FROM information_schema.tables WHERE table_schema = ?", SCHEMA)
                 .stream().map(row -> row.get(0)).toList())
-                .containsExactlyInAnyOrderElementsOf(ERD.keySet());
+                .containsExactlyInAnyOrderElementsOf(ERD.keySet().stream().filter(t -> !NOT_JPA.contains(t)).toList());
     }
 
     @Test
     void columnsMatchErdTypesLengthsNullabilityAndDefaults() {
         ERD.forEach((table, columns) -> {
+            if (NOT_JPA.contains(table)) {
+                return;
+            }
             List<List<Object>> actual = query("""
                     SELECT column_name, data_type, character_maximum_length, is_nullable, column_default
                     FROM information_schema.columns WHERE table_schema = ? AND table_name = ?""", SCHEMA, table);

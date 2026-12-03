@@ -1,7 +1,6 @@
 package com.kodika.kodikalab.agent.app;
 
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
-import com.kodika.kodikalab.agent.app.tools.KnowledgeTools;
 import com.kodika.kodikalab.agent.app.tools.PracticeTools;
 import com.kodika.kodikalab.agent.app.tools.TeamsTools;
 import com.kodika.kodikalab.agent.app.tools.ActionsTools;
@@ -48,13 +47,6 @@ public class AgentCatalog {
         return new AgentDefinition("info",
                 "Cómo usar KodikaLab: qué secciones y funciones tiene la plataforma y para qué sirve cada una.",
                 Set.of(Role.COACH, Role.PRACTICANTE), true, List.of());
-    }
-
-    @Bean
-    public AgentDefinition knowledgeAgent(KnowledgeTools tools) {
-        return new AgentDefinition("knowledge",
-                "Conocimiento y RAG: buscar fragmentos recuperados de PDFs/documentos ingeridos y generar el resumen de US-17.",
-                Set.of(Role.COACH, Role.PRACTICANTE), false, List.of(tools));
     }
 
     @Bean

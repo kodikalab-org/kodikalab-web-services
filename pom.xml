@@ -41,13 +41,17 @@
                 <scope>import</scope>
             </dependency>
         </dependencies>
-
     </dependencyManagement>
     <dependencies>
         <!-- OpenAI-compatible client: also used for Groq and Cohere through the ai-* profiles. -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-starter-model-openai</artifactId>
+        </dependency>
+        <!-- Vector store over PostgreSQL (pgvector) for the FAQ and academic resources knowledge. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-vector-store-pgvector</artifactId>
         </dependency>
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
@@ -143,8 +147,6 @@
             <artifactId>spring-boot-restclient</artifactId>
             <scope>test</scope>
         </dependency>
-
-
     </dependencies>
 
     <build>
@@ -200,5 +202,3 @@
     </build>
 
 </project>
-
-
