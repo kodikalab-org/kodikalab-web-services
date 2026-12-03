@@ -18,6 +18,8 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 /** Errores del chat con el cuerpo {@code {message, errors}} del resto de la API. */
 @RestControllerAdvice(assignableTypes = {AgentController.class, AgentConversationController.class})
@@ -36,6 +38,19 @@ public class AgentExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> unreadableBody(HttpMessageNotReadableException exception) {
         return error(HttpStatus.BAD_REQUEST, "La solicitud debe contener un JSON válido");
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ErrorResponse> missingPart(MissingServletRequestPartException exception) {
+        String detail = "Adjunta el audio en el campo \"audio\".";
+        return ResponseEntity.badRequest().body(new ErrorResponse(detail, Map.of("audio", detail)));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> tooLarge(MaxUploadSizeExceededException exception) {
+        String detail = "El audio es demasiado grande. Graba un mensaje más corto.";
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(new ErrorResponse(detail, Map.of("audio", detail)));
     }
 
     @ExceptionHandler(UnauthorizedException.class)
