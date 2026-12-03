@@ -1,0 +1,42 @@
+# Perfil de pruebas: chat y transcripción con Groq, embeddings con Cohere. No activar junto con ai-openai.
+# Sin voz hablada: la documentación de Groq solo ofrece texto a voz en inglés y árabe.
+# Los vectores de proveedores distintos no son compatibles: no compartir la tabla vectorial con ai-openai.
+spring:
+  ai:
+    model:
+      chat: openai
+      embedding: openai
+      audio:
+        transcription: openai
+    openai:
+      api-key: ${GROQ_API_KEY}
+      # Spring AI 2.0 usa el SDK oficial de OpenAI: la URL base debe incluir la versión (/v1).
+      base-url: https://api.groq.com/openai/v1
+      # Ante un 429, el cliente espera lo que indique Groq (retry-after) y reintenta esa llamada; las tools no se repiten.
+      max-retries: 3
+      chat:
+        # Modelo rápido: router, navegación y conversación.
+        model: ${GROQ_CHAT_MODEL:openai/gpt-oss-20b}
+        temperature: 0
+        # gpt-oss devuelve reasoning_content y Groq lo rechaza cuando Spring AI lo reenvía en el ciclo de tools.
+        extra-body:
+          include_reasoning: false
+      embedding:
+        # Sin clave de Cohere reutiliza la de Groq para no impedir el arranque; entonces los embeddings fallan y el
+        # conocimiento degrada a búsqueda de texto (KnowledgeUnavailableException), sin afectar al resto del agente.
+        api-key: ${COHERE_API_KEY:${GROQ_API_KEY}}
+        base-url: https://api.cohere.ai/compatibility/v1
+        # embed-v4.0 devuelve 1536 dimensiones por defecto; se piden 512 (cabe en un índice HNSW y ocupa menos). Si el
+        # endpoint compatible ignora el parámetro, DimensionAdjustingEmbeddingModel recorta y renormaliza.
+        model: ${COHERE_EMBEDDING_MODEL:embed-v4.0}
+        dimensions: ${KNOWLEDGE_DIMENSIONS:512}
+      audio:
+        transcription:
+          model: ${GROQ_TRANSCRIPTION_MODEL:whisper-large-v3-turbo}
+
+# Modelo de razonamiento para los agentes con tools. Con esfuerzo bajo gasta menos tokens del cupo por minuto.
+kodikalab:
+  agent:
+    reasoning:
+      model: ${GROQ_REASONING_MODEL:openai/gpt-oss-120b}
+      effort: ${GROQ_REASONING_EFFORT:low}

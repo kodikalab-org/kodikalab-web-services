@@ -14,9 +14,15 @@ public record StudyGroupDetailResponse(
         String sessionSchedule,
         GroupStatus status,
         GroupVisibility visibility,
-        String invitationCode
+        String invitationCode,
+        long activeMembers
 ) {
+    /** Borrador o grupo recién publicado: todavía no tiene integrantes. */
     public static StudyGroupDetailResponse from(StudyGroup group) {
+        return from(group, 0L);
+    }
+
+    public static StudyGroupDetailResponse from(StudyGroup group, long activeMembers) {
         return new StudyGroupDetailResponse(
                 group.getId(),
                 group.getName(),
@@ -26,7 +32,8 @@ public record StudyGroupDetailResponse(
                 group.getSessionSchedule(),
                 group.getStatus(),
                 group.getVisibility(),
-                group.getInvitationCode()
+                group.getInvitationCode(),
+                activeMembers
         );
     }
 }

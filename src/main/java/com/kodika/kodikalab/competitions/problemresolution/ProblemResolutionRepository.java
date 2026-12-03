@@ -12,9 +12,13 @@ public interface ProblemResolutionRepository extends JpaRepository<ProblemResolu
     boolean existsByMembershipIdAndCompetitionProblemIdAndVerdict(Integer membershipId,
                                                                   Integer competitionProblemId, Verdict verdict);
 
+    List<ProblemResolution> findByMembershipIdAndCompetitionProblemId(Integer membershipId,
+                                                                      Integer competitionProblemId);
+
     @Query("""
             select new com.kodika.kodikalab.competitions.problemresolution.dto.TeamResolutionData(
-                r.id, m.id, mg.id, cp.id, c.id, cg.id, p.id, r.verdict)
+                r.id, m.id, mg.id, cp.id, c.id, cg.id, p.id, r.verdict, r.submittedAt, c.status, c.endsAt,
+                c.scoreboardFreezeMinutes)
             from ProblemResolution r
             left join r.membership m
             left join m.group mg
@@ -29,7 +33,8 @@ public interface ProblemResolutionRepository extends JpaRepository<ProblemResolu
 
     @Query("""
             select new com.kodika.kodikalab.competitions.problemresolution.dto.MemberAttempt(
-                r.id, cp.id, r.verdict, r.language, r.submittedAt, r.evidenceUrl)
+                r.id, cp.id, r.verdict, r.language, r.submittedAt, r.evidenceUrl,
+                r.externalSubmissionId, r.externalVerdict, r.passedTests)
             from ProblemResolution r
             join r.competitionProblem cp
             where r.membership.id = :membershipId
@@ -40,7 +45,7 @@ public interface ProblemResolutionRepository extends JpaRepository<ProblemResolu
     /** Solo membresías del equipo dado sobre problemas de la competencia dada, del más antiguo al más reciente. */
     @Query("""
             select new com.kodika.kodikalab.competitions.problemresolution.dto.CompetitionAttempt(
-                r.id, m.id, cp.id, r.verdict, r.submittedAt)
+                r.id, m.id, cp.id, r.verdict, r.submittedAt, r.externalVerdict)
             from ProblemResolution r
             join r.membership m
             join r.competitionProblem cp

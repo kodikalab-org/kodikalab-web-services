@@ -108,7 +108,7 @@ La API es **sin estado**: no hay sesión HTTP ni cookies. Tras `POST /api/auth/l
 | Acceso | Endpoints |
 | --- | --- |
 | Público (sin token) | `POST /auth/register`, `POST /auth/login`, `POST /auth/recovery`, `POST /auth/password-reset/request`, `POST /auth/password-reset/verify`, `POST /auth/password-reset/confirm`, `/swagger-ui.html`, `/v3/api-docs` |
-| Solo `COACH` | `POST /teams`, `GET /teams/{id}/memberships`, `PATCH /teams/{id}/memberships/{memberId}`, `POST /problems`, `POST /problems/codeforces/import`, `GET /problems/codeforces/search`, `POST /problems/assign`, `POST /competitions`, `POST`/`PUT`/`GET /competitions/{competitionId}/official-result`, `GET /competitions/teams/{teamId}/official-results`, `GET /analytics/teams/{teamId}/weaknesses` |
+| Solo `COACH` | `POST /teams`, `GET /teams/{id}/memberships`, `PATCH /teams/{id}/memberships/{memberId}`, `POST /problems`, `POST /problems/codeforces/import`, `GET /problems/codeforces/search`, `POST /problems/assign`, `POST /competitions`, `POST`/`PUT`/`GET /competitions/{competitionId}/official-result`, `GET /competitions/teams/{teamId}/official-results`, `GET /analytics/teams/{teamId}/weaknesses`, `GET /analytics/teams/{teamId}/summary` |
 | Solo `PRACTICANTE` | `POST /teams/{id}/join`, `POST /teams/join-by-code`, `POST /competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions`, `GET /analytics/teams/{teamId}/progress/me` |
 | Cualquier cuenta autenticada | El resto: `POST /auth/recovery-code`, `GET`/`PUT /users/me`, `GET /teams`, `GET /problems`, `GET /problems/assigned` y `/{id}`, `GET /competitions/{competitionId}/standings`, `GET /analytics/teams/{teamId}/standings` |
 
@@ -1122,6 +1122,22 @@ válido, `403` cuenta no activa, practicante sin membresía `ACTIVO` o coach de 
 membresía `ACTIVO` de ese equipo. Es la clasificación estilo Codeforces de un solo concurso; el ranking acumulado del
 equipo sigue en `GET /api/analytics/teams/{teamId}/standings`.
 
+Campos añadidos (aditivos): `problems[].balloonColor` (color guardado o paleta por posición), `rows[].cells[].firstSolve`
+(primer aceptado del problema; los empates al minuto lo comparten) y `rows[].cells[].result = FROZEN`. Congelamiento: mientras
+la competencia no esté `FINALIZADA` y la hora sea >= `endsAt - scoreboardFreezeMinutes`, quien no es el dueño de la fila ni el
+coach ve los intentos posteriores como `FROZEN` (cuenta de `attempts` visible; sin `minutes` ni veredicto) y las posiciones se
+calculan solo con datos previos. Se añaden `frozen`, `freezeStartsAt` y `liveView` (falso cuando el espectador ve datos recortados).
+
+### Competencias privadas (`PRIVADO_PASS`)
+
+`POST /api/competitions/{competitionId}/access` con `{"accessKey": "..."}`. Un practicante `ACTIVO` del grupo la envía una vez y
+queda registrada en `competencia_acceso` (idempotente). `200 {"competitionId": 7, "hasAccess": true}`; clave incorrecta `403`
+con `"code": "CONTEST_KEY_INVALID"`; clave vacía `400`; no integrante `403`. El coach responsable no necesita clave.
+Sin concesión, un practicante recibe `403` con `"code": "CONTEST_KEY_REQUIRED"` en la clasificación, el detalle de un problema
+asignado, `GET /problems/assigned?competitionId=` y el registro/verificación de resoluciones; el listado general de problemas
+asignados oculta esa competencia. `GET /api/competitions?teamId=` añade `requiresKey` y `hasAccess` a cada competencia. Creación:
+`status` solo admite `PROGRAMADA` (`400` si no) y el grupo debe estar `ACTIVO` (`409`).
+
 ```json
 {
   "competitionId": 5,
@@ -1214,7 +1230,7 @@ declarado cuenta igual en el ranking (US-11) y en el reporte de temas (US-12) ha
 registro verificado. Rechaza otro
 `ACCEPTED` para la misma membresía/asignación sin modificar los intentos anteriores. Otros equipos o
 competencias conservan registros independientes. Mientras la competencia está `PROGRAMADA` responde `409` (el coach
-debe iniciarla con `PATCH /competitions/{competitionId}/status`); durante `EN_CURSO` y después de `FINALIZADA` se permite.
+debe iniciarla con `PATCH /competitions/{competitionId}/status`) y también cuando está `FINALIZADA` (`409`); solo se permite durante `EN_CURSO`. La importación de Codeforces cuenta únicamente los envíos con `startsAt <= hora <= endsAt`.
 
 GET devuelve `200` con `teamId`, `membershipId`, `userId` y `acceptedProblems`: problemas distintos aceptados
 del practicante en ese equipo, según US-11. Sin actividad, el conteo es cero. POST recalcula ese avance antes
@@ -1460,3 +1476,38 @@ La respuesta no usa wrapper:
 ## Navegación por equipo (US-11 a US-14)
 
 El cliente elige el contexto sin escribir IDs con endpoints ya documentados arriba: `GET /api/teams/me` (equipos del usuario), `GET /api/competitions?teamId=` (competencias del equipo) y `GET /api/problems/assigned?teamId=` (problemas asignados). No hay endpoints de navegación adicionales. Ver [Navegación de equipos](17-navegacion-equipos.md).
+
+## Analytics — US-17: resumen de desempeño del equipo
+
+`GET /api/analytics/teams/{teamId}/summary` entrega al coach un resumen del desempeño de su equipo para evaluar su preparación. Requiere token Bearer, cuenta `ACTIVO`, rol `COACH` y ser el coach responsable del equipo (otro coach o un practicante reciben `403`; un equipo inexistente, `404`). Es de solo lectura: no modifica ningún dato. Se calcula con datos reales ya registrados (clasificación del equipo, reporte por tema de US-12, competencias, resultados oficiales confirmados) y solo cuenta competencias `FINALIZADA` e integrantes `ACTIVO`. El mismo servicio lo usa la tool `summarizeTeamPerformance` del agente `insights`.
+
+Respuesta `200 OK`:
+
+```json
+{
+  "teamId": 1,
+  "teamName": "Algoritmos",
+  "generatedAt": "2026-12-03T12:00:00Z",
+  "period": { "from": "2026-11-01T10:00:00Z", "to": "2026-11-20T12:00:00Z" },
+  "status": "OK",
+  "metrics": {
+    "activeMembers": 2,
+    "assignedProblems": 6,
+    "solvedProblems": 4,
+    "completionRate": 66.67,
+    "contestsFinished": 2,
+    "lastContest": { "name": "Concurso 2", "endedAt": "2026-11-20T12:00:00Z", "bestPosition": 3 }
+  },
+  "strengths": [ { "topic": "Grafos", "evidence": "cobertura 100% (3 de 3 problemas resueltos)" } ],
+  "toReinforce": [ { "topic": "DP", "evidence": "cobertura 33.33% (1 de 3 problemas resueltos)" } ],
+  "confirmed": [ "El equipo resolvió 4 de 6 problemas asignados en competencias finalizadas (66.67%)" ],
+  "needsEvidence": [],
+  "unavailable": []
+}
+```
+
+- `period` es `null` sin competencias finalizadas; `completionRate` es un porcentaje 0-100 (`null` sin problemas asignados); `lastContest` es `null` sin competencias finalizadas y `bestPosition` es `null` si no hay resultado oficial confirmado de esa competencia (en ese caso se avisa en `unavailable`).
+- `status`: `NO_DATA` (sin integrantes activos, sin problemas asignados en competencias finalizadas o sin resoluciones definitivas: no se emite ninguna conclusión, `strengths`, `toReinforce`, `confirmed` y `needsEvidence` van vacíos y `unavailable` lista lo que falta), `LIMITED_ACTIVITY` (hay datos pero bajo los umbrales de evidencia, o falta el reporte por tema) y `OK`.
+- Umbrales (constantes públicas de `TeamPerformanceSummaryService`): al menos 2 competencias finalizadas y 5 problemas asignados distintos para valorar la preparación global; al menos 3 problemas de un tema para confirmar su fortaleza o debilidad; un tema es fortaleza con cobertura de 70 % o más y por reforzar con menos de 50 %, y entre ambos valores no se concluye nada. Un tema con menos de 3 problemas nunca aparece en `strengths` ni en `toReinforce`: solo en `needsEvidence`, como «posible fortaleza» o «posible tema por reforzar» con poca evidencia. Bajo un umbral global, la observación va a `needsEvidence` en lugar de `confirmed`, y el estado es `LIMITED_ACTIVITY`.
+- Si el reporte por tema no puede calcularse (por ejemplo, problemas sin tema), se muestran los demás datos, no se inventan fortalezas ni temas por reforzar y se explica en `unavailable`.
+- Errores: `{ "message": "...", "errors": {} }` con `400` (id no válido), `401`, `403`, `404` y `503` si la información no está disponible.

@@ -1,6 +1,6 @@
 package com.kodika.kodikalab.profiles.practitioner.integration;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -49,6 +49,11 @@ class CodeforcesApiClientTests {
             receivedAt.add(System.nanoTime());
             requests.incrementAndGet();
             lastQuery.set(exchange.getRequestURI().getRawQuery());
+            try {
+                Thread.sleep(delayMs.get());
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
             byte[] response = body.get().getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status.get(), response.length == 0 ? -1 : response.length);
             if (response.length > 0) exchange.getResponseBody().write(response);
@@ -62,6 +67,27 @@ class CodeforcesApiClientTests {
     @AfterEach
     void tearDown() {
         server.stop(0);
+    }
+
+    @Test
+    void aLargeBoundedHistoryGetsTheLongerTimeout() {
+        delayMs.set((int) TIMEOUT_MS * 3);
+        body.set("""
+                {"status":"OK","result":[]}
+                """);
+
+        assertThat(client.findHistory("tourist", 5000)).isEmpty();
+        assertThat(lastQuery.get()).isEqualTo("handle=tourist&from=1&count=5000");
+        // Other submission requests keep the short timeout.
+        assertThatThrownBy(() -> client.findRecentSubmissions("tourist", 10))
+                .isInstanceOf(CodeforcesUnavailableException.class);
+    }
+
+    @Test
+    void unreadableBodyIsReportedAsUnavailable() {
+        body.set("<html><body>Codeforces is under maintenance</body></html>");
+
+        assertThatThrownBy(() -> client.requireUser("tourist")).isInstanceOf(CodeforcesUnavailableException.class);
     }
 
     @Test
@@ -177,6 +203,22 @@ class CodeforcesApiClientTests {
         assertThat(submissions.get(0)).isEqualTo(new CodeforcesSubmission(1793966400, 1, "A", 800, "OK"));
         assertThat(submissions.get(1).rating()).isNull();
         assertThat(submissions.get(1).verdict()).isNull();
+    }
+
+    @Test
+    void recentSubmissionsKeepTheJudgingDetailUsedToVerifyASolution() {
+        body.set("""
+                {"status":"OK","result":[
+                  {"id":397764659,"creationTimeSeconds":1794066634,"verdict":"WRONG_ANSWER","passedTestCount":24,
+                   "programmingLanguage":"C++23 (GCC 14-64, msys2)","timeConsumedMillis":46,
+                   "memoryConsumedBytes":102400,"problem":{"contestId":2279,"index":"E"}}]}
+                """);
+
+        var submissions = client.findRecentSubmissions("test_handle", 1000);
+
+        assertThat(lastQuery.get()).isEqualTo("handle=test_handle&from=1&count=1000");
+        assertThat(submissions).containsExactly(new CodeforcesSubmission(1794066634, 2279, "E", null,
+                "WRONG_ANSWER", 397764659L, 24, "C++23 (GCC 14-64, msys2)", 46, 102_400L));
     }
 
     @Test

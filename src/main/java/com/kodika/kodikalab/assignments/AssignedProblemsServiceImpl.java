@@ -10,6 +10,9 @@ import com.kodika.kodikalab.assignments.dto.AssignedProblemsResponse;
 import com.kodika.kodikalab.common.exception.FieldValidationException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
+import com.kodika.kodikalab.competitions.competition.CompetitionAccessType;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
+import com.kodika.kodikalab.competitions.competitionaccess.ContestKeyRequiredException;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemService;
 import com.kodika.kodikalab.competitions.competitionproblem.dto.AssignmentView;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolutionService;
@@ -55,12 +58,14 @@ public class AssignedProblemsServiceImpl implements AssignedProblemsService {
     private final ProblemService problemService;
     private final ProblemTopicService problemTopicService;
     private final ProblemResolutionService resolutionService;
+    private final CompetitionAccessService accessService;
 
     public AssignedProblemsServiceImpl(CurrentUserResolver currentUserResolver, StudyGroupService groupService,
                                        GroupMembershipService membershipService,
                                        CompetitionProblemService competitionProblemService,
                                        ProblemService problemService, ProblemTopicService problemTopicService,
-                                       ProblemResolutionService resolutionService) {
+                                       ProblemResolutionService resolutionService,
+                                       CompetitionAccessService accessService) {
         this.currentUserResolver = currentUserResolver;
         this.groupService = groupService;
         this.membershipService = membershipService;
@@ -68,6 +73,7 @@ public class AssignedProblemsServiceImpl implements AssignedProblemsService {
         this.problemService = problemService;
         this.problemTopicService = problemTopicService;
         this.resolutionService = resolutionService;
+        this.accessService = accessService;
     }
 
     /** Quién consulta: un practicante (con su membresía) o el coach responsable ({@code membershipId == null}). */
@@ -82,6 +88,19 @@ public class AssignedProblemsServiceImpl implements AssignedProblemsService {
         Access access = authorize(user, query.teamId());
 
         List<AssignmentView> views = competitionProblemService.findViewsByTeamId(query.teamId());
+        if (user.getRole() != Role.COACH) {
+            // Un concurso privado sin clave validada no revela sus problemas: se oculta del listado y, si se pide
+            // explícitamente, se responde 403 CONTEST_KEY_REQUIRED.
+            Set<Integer> granted = accessService.grantedCompetitionIds(user);
+            List<AssignmentView> visible = views.stream().filter(view -> view.accessType() != CompetitionAccessType.PRIVADO_PASS
+                    || granted.contains(view.competitionId())).toList();
+            if (query.competitionId() != null && views.stream().anyMatch(view ->
+                    query.competitionId().equals(view.competitionId())) && visible.stream().noneMatch(view ->
+                    query.competitionId().equals(view.competitionId()))) {
+                throw new ContestKeyRequiredException();
+            }
+            views = visible;
+        }
         List<AssignedProblemResponse> items = build(views, access, attemptsOf(access));
         items = filter(items, query);
         items = sort(items, query);
@@ -99,6 +118,9 @@ public class AssignedProblemsServiceImpl implements AssignedProblemsService {
         AssignmentView view = competitionProblemService.findViewById(competitionProblemId)
                 .orElseThrow(() -> new NotFoundException("La asignación no existe"));
         Access access = authorize(user, view.teamId());
+        if (view.accessType() == CompetitionAccessType.PRIVADO_PASS) {
+            accessService.requireAccess(view.competitionId(), user);
+        }
 
         Map<Integer, List<MemberAttempt>> attemptsByAssignment = attemptsOf(access);
         AssignedProblemResponse assignment = build(List.of(view), access, attemptsByAssignment).get(0);
@@ -230,7 +252,8 @@ public class AssignedProblemsServiceImpl implements AssignedProblemsService {
 
     private static AttemptInfo attemptInfo(MemberAttempt attempt) {
         return new AttemptInfo(attempt.resolutionId(), attempt.verdict(), attempt.language(), attempt.submittedAt(),
-                attempt.evidenceUrl());
+                attempt.evidenceUrl(), attempt.externalSubmissionId(), attempt.externalVerdict(),
+                attempt.passedTests());
     }
 
     private static List<AssignedProblemResponse> filter(List<AssignedProblemResponse> items,

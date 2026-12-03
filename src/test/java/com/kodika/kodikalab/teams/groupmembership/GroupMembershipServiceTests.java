@@ -9,6 +9,7 @@ import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.profiles.practitioner.PractitionerProfile;
 import com.kodika.kodikalab.profiles.practitioner.PractitionerProfileService;
 import com.kodika.kodikalab.profiles.coach.CoachProfile;
+import com.kodika.kodikalab.teams.studygroup.GroupJoinState;
 import com.kodika.kodikalab.teams.studygroup.GroupStatus;
 import com.kodika.kodikalab.teams.studygroup.GroupVisibility;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
@@ -79,6 +80,8 @@ class GroupMembershipServiceTests {
         group.setInvitationCode("ABC123");
 
         when(groupRepository.findById(10)).thenReturn(Optional.of(group));
+        when(groupRepository.findJoinState(10)).thenAnswer(call -> Optional.of(
+                new GroupJoinState(group.getStatus(), group.getMaxCapacity())));
         when(currentUserResolver.currentUser()).thenReturn(practitionerUser);
         when(practitionerProfileService.requirePractitionerProfile(2))
                 .thenReturn(practitioner);
@@ -94,6 +97,16 @@ class GroupMembershipServiceTests {
         assertThat(result.getJoinedAt()).isNotNull();
         assertThat(result.getPractitioner()).isEqualTo(practitioner);
         verify(membershipRepository).save(result);
+    }
+
+    @Test
+    void locksTheGroupBeforeCountingAndSavingMembership() {
+        group.setVisibility(GroupVisibility.PUBLICO);
+        service.requestJoin(10,null);
+        var order = inOrder(groupRepository,membershipRepository);
+        order.verify(groupRepository).findForUpdate(10);
+        order.verify(membershipRepository).countByGroupIdAndStatus(10,MembershipStatus.ACTIVO);
+        order.verify(membershipRepository).save(any());
     }
 
     @Test

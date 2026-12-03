@@ -17,7 +17,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
@@ -263,7 +263,9 @@ class OfficialResultIntegrationTests {
 
     @Test
     void coachCreatesACompetitionAndThenRegistersAndConfirmsItsOfficialResult() throws Exception {
-        String body = postCompetition(competitionBody(teamId, "ICPC Regional", "FINALIZADA", null), session)
+        postCompetition(competitionBody(teamId, "ICPC Pasada", "FINALIZADA", null), session)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.status").exists());
+        String body = postCompetition(competitionBody(teamId, "ICPC Regional", "PROGRAMADA", null), session)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.teamId").value(teamId))
                 .andExpect(jsonPath("$.eventName").value("ICPC Regional"))
@@ -271,10 +273,16 @@ class OfficialResultIntegrationTests {
                 .andExpect(jsonPath("$.penaltyRule").value("ICPC_20_MIN"))
                 .andExpect(jsonPath("$.durationMinutes").value(300))
                 .andExpect(jsonPath("$.scoreboardFreezeMinutes").value(60))
-                .andExpect(jsonPath("$.status").value("FINALIZADA"))
+                .andExpect(jsonPath("$.status").value("PROGRAMADA"))
                 .andExpect(jsonPath("$.accessKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         int createdId = JsonPath.read(body, "$.id");
+        for (String step : new String[] {"EN_CURSO", "FINALIZADA"}) {
+            mvc.perform(patch("/api/competitions/" + createdId + "/status").contextPath("/api")
+                            .with(Bearer.of(session)).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"" + step + "\"}"))
+                    .andExpect(status().isOk());
+        }
 
         create(createdId, "{\"finalPosition\":4,\"solvedProblems\":6,\"confirm\":true}", session, 201);
         mvc.perform(get(history(teamId)).contextPath("/api").with(Bearer.of(session)))

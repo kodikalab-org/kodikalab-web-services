@@ -36,6 +36,7 @@ class ErdSchemaIntegrationTests {
     private static final String INT = "integer";
     private static final String VARCHAR = "character varying";
     private static final String TIMESTAMPTZ = "timestamp with time zone";
+    private static final String UUID_TYPE = "uuid";
     private static final boolean NULL = true;
     private static final boolean NOT_NULL = false;
 
@@ -105,7 +106,10 @@ class ErdSchemaIntegrationTests {
                 col("memoria_usada_kb", INT, null, NULL, "0"),
                 col("fecha_envio", TIMESTAMPTZ, null, NOT_NULL, "CURRENT_TIMESTAMP"),
                 col("competencia_problema_id", INT, null, NOT_NULL), col("practicante_grupo_id", INT, null, NOT_NULL),
-                col("url_evidencia", VARCHAR, 500, NULL)));
+                col("url_evidencia", VARCHAR, 500, NULL),
+                // Verification against an external judge (docs/sdd/assets/migracion_verificacion_codeforces.sql).
+                col("id_envio_externo", "bigint", null, NULL), col("veredicto_externo", VARCHAR, 40, NULL),
+                col("tests_pasados", INT, null, NULL)));
         ERD.put("material", List.of(
                 col("id", INT, null, NOT_NULL), col("problema_id", INT, null, NULL),
                 col("titulo", VARCHAR, 200, NOT_NULL), col("autor", VARCHAR, 150, NULL),
@@ -128,7 +132,29 @@ class ErdSchemaIntegrationTests {
                 col("posicion_final", INT, null, NULL), col("problemas_resueltos", INT, null, NULL),
                 col("estado", VARCHAR, 20, NOT_NULL), col("registrado_en", TIMESTAMPTZ, null, NOT_NULL),
                 col("confirmado_en", TIMESTAMPTZ, null, NULL)));
+        ERD.put("conversacion_agente", List.of(
+                col("id", UUID_TYPE, null, NOT_NULL), col("usuario_id", INT, null, NOT_NULL),
+                col("titulo", VARCHAR, 120, NOT_NULL), col("creado_en", TIMESTAMPTZ, null, NOT_NULL),
+                col("actualizado_en", TIMESTAMPTZ, null, NOT_NULL)));
+        ERD.put("mensaje_agente", List.of(
+                col("id", "bigint", null, NOT_NULL), col("conversacion_id", UUID_TYPE, null, NOT_NULL),
+                col("rol", VARCHAR, 20, NOT_NULL), col("contenido", "text", null, NOT_NULL),
+                col("payload", "text", null, NULL), col("creado_en", TIMESTAMPTZ, null, NOT_NULL)));
+        ERD.put("competencia_acceso", List.of(
+                col("id", INT, null, NOT_NULL), col("competencia_id", INT, null, NOT_NULL),
+                col("usuario_id", INT, null, NOT_NULL), col("concedido_en", TIMESTAMPTZ, null, NOT_NULL)));
+        // Extensión aprobada: tabla de Spring AI PgVectorStore (id uuid, content, metadata json, embedding vector(512)).
+        ERD.put("fragmento_conocimiento", List.of(
+                col("id", UUID_TYPE, null, NOT_NULL, "uuid_generate_v4"), col("content", "text", null, NULL),
+                col("metadata", "json", null, NULL), col("embedding", "USER-DEFINED", null, NULL)));
     }
+
+    /**
+     * Tablas del ERD que no son entidades JPA y por eso Hibernate no genera: la tabla vectorial del conocimiento la
+     * crea Spring AI PgVectorStore. {@code KnowledgeMigrationIntegrationTests} comprueba que su script coincide con lo
+     * que PgVectorStore crea; aquí solo se exige que el ERD la declare.
+     */
+    static final java.util.Set<String> NOT_JPA = java.util.Set.of("fragmento_conocimiento");
 
     /** Relaciones visibles del ERD: tabla.columna -> tabla_referenciada.columna. */
     static final List<String> FOREIGN_KEYS = List.of(
@@ -147,7 +173,11 @@ class ErdSchemaIntegrationTests {
             "problema_tema.tema_id -> tema.id",
             "categoria.idgrupo -> grupo_estudio.id",
             "ranking_equipo_actual.grupo_id -> grupo_estudio.id",
-            "resultado_oficial_competencia.competencia_id -> competencia.id");
+            "resultado_oficial_competencia.competencia_id -> competencia.id",
+            "conversacion_agente.usuario_id -> usuario.id",
+            "mensaje_agente.conversacion_id -> conversacion_agente.id",
+            "competencia_acceso.competencia_id -> competencia.id",
+            "competencia_acceso.usuario_id -> usuario.id");
 
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(System.getenv("ERD_TEST_DB_URL"),
@@ -168,6 +198,7 @@ class ErdSchemaIntegrationTests {
         registry.add("spring.jpa.properties.hibernate.default_schema", () -> SCHEMA);
         registry.add("spring.datasource.hikari.connection-init-sql", () -> "SET search_path TO " + SCHEMA);
         registry.add("spring.jpa.show-sql", () -> "false");
+        registry.add("kodikalab.knowledge.initialize-schema", () -> "false");
     }
 
     @AfterAll
@@ -183,12 +214,15 @@ class ErdSchemaIntegrationTests {
     void generatesExactlyTheVisibleErdTables() {
         assertThat(query("SELECT table_name FROM information_schema.tables WHERE table_schema = ?", SCHEMA)
                 .stream().map(row -> row.get(0)).toList())
-                .containsExactlyInAnyOrderElementsOf(ERD.keySet());
+                .containsExactlyInAnyOrderElementsOf(ERD.keySet().stream().filter(t -> !NOT_JPA.contains(t)).toList());
     }
 
     @Test
     void columnsMatchErdTypesLengthsNullabilityAndDefaults() {
         ERD.forEach((table, columns) -> {
+            if (NOT_JPA.contains(table)) {
+                return;
+            }
             List<List<Object>> actual = query("""
                     SELECT column_name, data_type, character_maximum_length, is_nullable, column_default
                     FROM information_schema.columns WHERE table_schema = ? AND table_name = ?""", SCHEMA, table);
@@ -231,7 +265,8 @@ class ErdSchemaIntegrationTests {
         assertThat(primaryKey("categoria")).containsExactly("idcategoria");
         assertThat(primaryKey("ranking_equipo_actual")).containsExactly("grupo_id");
         for (String table : List.of("grupo_estudio", "practicante_grupo", "competencia", "competencia_problema",
-                "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia")) {
+                "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia",
+                "conversacion_agente", "mensaje_agente", "competencia_acceso")) {
             assertThat(primaryKey(table)).as("PK de %s", table).containsExactly("id");
         }
     }
@@ -255,7 +290,8 @@ class ErdSchemaIntegrationTests {
                 "competencia_problema(competencia_id,orden_letra)",
                 "tema(nombre)",
                 "categoria(idgrupo)",
-                "resultado_oficial_competencia(competencia_id)");
+                "resultado_oficial_competencia(competencia_id)",
+                "competencia_acceso(competencia_id,usuario_id)");
     }
 
     private List<String> primaryKey(String table) {

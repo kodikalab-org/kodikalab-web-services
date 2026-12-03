@@ -19,7 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -461,6 +461,8 @@ class AssignmentsIntegrationTests {
                 .andExpect(status().isCreated()));
         int competitionId = JsonPath.read(created, "$.id");
         assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]").andExpect(status().isCreated());
+        jdbc.update("INSERT INTO competencia_acceso(competencia_id, usuario_id, concedido_en) VALUES (?, ?, now())",
+                competitionId, member.id());
 
         mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
                         .param("teamId", "" + teamId))
@@ -468,6 +470,87 @@ class AssignmentsIntegrationTests {
                 .andExpect(jsonPath("$.items[0].competition.accessType").value("PRIVADO_PASS"))
                 .andExpect(content().string(not(containsString("secreto"))))
                 .andExpect(content().string(not(containsString("$2a"))));
+    }
+
+    // ---- competencias privadas: clave de acceso
+
+    @Test
+    void aPrivateContestStaysClosedToPractitionersUntilTheyValidateTheKey() throws Exception {
+        int problem = createProblem("Privada clave", "CSES-KEY", null);
+        int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"Simulacro con clave\",\"accessType\":\"PRIVADO_PASS\","
+                + "\"accessKey\":\"secreto-123\",\"startsAt\":\"2026-12-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2026-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+        int assignment = JsonPath.read(body(assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]")
+                .andExpect(status().isCreated())), "$.assigned[0].competitionProblemId");
+        changeStatus(coachSession, competitionId, "EN_CURSO").andExpect(status().isOk());
+
+        // El listado de competencias avisa que pide clave y que aún no hay acceso.
+        mvc.perform(get("/api/competitions").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].requiresKey").value(true))
+                .andExpect(jsonPath("$.items[0].hasAccess").value(false));
+        // Sin clave: los problemas se ocultan del listado y todo lo demás responde 403 con código estable.
+        mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId).param("competitionId", "" + competitionId))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
+        mvc.perform(get("/api/problems/assigned/" + assignment).contextPath("/api").with(Bearer.of(memberSession)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(memberSession)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+        resolve(memberSession, assignment, "{\"language\":\"Java\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM resolucion_problema WHERE competencia_problema_id = ?",
+                Integer.class, assignment)).isZero();
+
+        // El coach responsable no necesita clave.
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(coachSession)))
+                .andExpect(status().isOk());
+        send("/api/competitions/" + competitionId + "/access", coachSession, "{}").andExpect(status().isOk());
+
+        // Clave incorrecta: 403 con su código y nada se guarda; quien no es del grupo tampoco entra.
+        send("/api/competitions/" + competitionId + "/access", memberSession, "{\"accessKey\":\"mala\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_INVALID"))
+                .andExpect(jsonPath("$.message").value("La clave de acceso es incorrecta"));
+        send("/api/competitions/" + competitionId + "/access", login(outsider), "{\"accessKey\":\"secreto-123\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").doesNotExist());
+        send("/api/competitions/" + competitionId + "/access", memberSession, "{\"accessKey\":\"  \"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.accessKey").exists());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM competencia_acceso WHERE competencia_id = ?",
+                Integer.class, competitionId)).isZero();
+
+        // Clave correcta (dos veces: idempotente): queda registrada una sola concesión.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            send("/api/competitions/" + competitionId + "/access", memberSession, "{\"accessKey\":\"secreto-123\"}")
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.competitionId").value(competitionId))
+                    .andExpect(jsonPath("$.hasAccess").value(true));
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM competencia_acceso WHERE competencia_id = ? AND usuario_id = ?",
+                Integer.class, competitionId, member.id())).isEqualTo(1);
+
+        mvc.perform(get("/api/competitions").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(jsonPath("$.items[0].requiresKey").value(true))
+                .andExpect(jsonPath("$.items[0].hasAccess").value(true));
+        mvc.perform(get("/api/problems/assigned").contextPath("/api").with(Bearer.of(memberSession))
+                        .param("teamId", "" + teamId))
+                .andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(memberSession)))
+                .andExpect(status().isOk());
+        resolve(memberSession, assignment, "{\"language\":\"Java\"}").andExpect(status().isCreated());
+        // Otro integrante sigue sin acceso.
+        mvc.perform(get("/api/competitions/" + competitionId + "/standings").contextPath("/api")
+                        .with(Bearer.of(login(secondMember))))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CONTEST_KEY_REQUIRED"));
     }
 
     // ---- ciclo de vida de la competencia
@@ -551,11 +634,11 @@ class AssignmentsIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.teamId").value(teamId))
                 .andExpect(jsonPath("$.topics.length()").value(2));
-        // Una vez finalizada la competencia el practicante todavía puede registrar su avance (repaso).
         int other = JsonPath.read(body(mvc.perform(get("/api/problems/assigned").contextPath("/api")
                         .with(Bearer.of(memberSession)).param("teamId", "" + teamId).param("status", "SIN_INTENTOS"))
                 .andExpect(status().isOk())), "$.items[0].competitionProblemId");
-        resolve(memberSession, other, resolution).andExpect(status().isCreated());
+        // Tras FINALIZADA ya no se registran resoluciones.
+        resolve(memberSession, other, resolution).andExpect(status().isConflict());
     }
 
     // ---- US-10: progreso por tema
@@ -672,6 +755,69 @@ class AssignmentsIntegrationTests {
                 .andExpect(status().isNotFound());
     }
 
+    // ---- congelamiento del marcador en el ranking del grupo
+
+    @Test
+    void groupRankingHidesWhatOthersSolvedDuringTheFreezeButNotTheViewersOwnOrTheCoachs() throws Exception {
+        int problem = createProblem("Congelada ranking", "CSES-FRZ", null);
+        String starts = java.time.OffsetDateTime.now().minusHours(2).toString();
+        String ends = java.time.OffsetDateTime.now().plusMinutes(30).toString();
+        int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"Congelada\",\"scoreboardFreezeMinutes\":60,\"startsAt\":\"" + starts
+                + "\",\"endsAt\":\"" + ends + "\"}").andExpect(status().isCreated())), "$.id");
+        int assignment = JsonPath.read(body(assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]")
+                .andExpect(status().isCreated())), "$.assigned[0].competitionProblemId");
+        changeStatus(coachSession, competitionId, "EN_CURSO").andExpect(status().isOk());
+        String other = login(secondMember);
+
+        resolve(memberSession, assignment, "{\"language\":\"Java\"}").andExpect(status().isCreated());
+
+        // Congelado: otro practicante no ve el aceptado; el dueño y el coach sí.
+        assertThat(accepted(rankingBody(other), member.id())).isZero();
+        assertThat(accepted(rankingBody(memberSession), member.id())).isEqualTo(1);
+        assertThat(accepted(rankingBody(coachSession), member.id())).isEqualTo(1);
+
+        // Al finalizar la competencia todo es visible.
+        changeStatus(coachSession, competitionId, "FINALIZADA").andExpect(status().isOk());
+        assertThat(accepted(rankingBody(other), member.id())).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentValidationsOfTheSameKeyStoreASingleGrant() throws Exception {
+        int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"Clave concurrente\",\"accessType\":\"PRIVADO_PASS\","
+                + "\"accessKey\":\"k-123\",\"startsAt\":\"2026-12-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2026-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                futures.add(executor.submit(() -> statusOf(send("/api/competitions/" + competitionId + "/access",
+                        memberSession, "{\"accessKey\":\"k-123\"}"))));
+            }
+            for (Future<Integer> future : futures) {
+                assertThat(future.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM competencia_acceso WHERE competencia_id = ? AND usuario_id = ?",
+                Integer.class, competitionId, member.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT clave_acceso FROM competencia WHERE id = ?", String.class,
+                competitionId)).startsWith("$2");
+    }
+
+    private String rankingBody(String session) throws Exception {
+        return body(mvc.perform(get("/api/analytics/teams/" + teamId + "/standings").contextPath("/api")
+                .with(Bearer.of(session))).andExpect(status().isOk()));
+    }
+
+    private static int accepted(String ranking, int userId) {
+        List<Integer> values = JsonPath.read(ranking, "$.members[?(@.userId==" + userId + ")].acceptedProblems");
+        return values.isEmpty() ? 0 : values.get(0);
+    }
+
     // ---- utilidades
 
     private ResultActions changeStatus(String session, int competitionId, String state) throws Exception {
@@ -686,6 +832,9 @@ class AssignmentsIntegrationTests {
     }
 
     private ResultActions resolve(String session, int assignmentId, String json) throws Exception {
+        // Only problems from judges that cannot be verified are still declared by hand.
+        jdbc.update("UPDATE problema SET plataforma_origen = 'CSES' WHERE id = "
+                + "(SELECT problema_id FROM competencia_problema WHERE id = ?)", assignmentId);
         return mvc.perform(post("/api/competitions/teams/" + teamId + "/problems/" + assignmentId + "/resolutions")
                 .contextPath("/api").with(Bearer.of(session)).contentType(MediaType.APPLICATION_JSON).content(json));
     }
@@ -728,10 +877,18 @@ class AssignmentsIntegrationTests {
 
     private int createCompetition(String name, String state) throws Exception {
         String unique = name + " " + UUID.randomUUID().toString().substring(0, 6);
-        return JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
-                + ",\"eventName\":\"" + unique + "\",\"status\":\"" + state + "\","
+        int id = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
+                + ",\"eventName\":\"" + unique + "\",\"status\":\"PROGRAMADA\","
                 + "\"startsAt\":\"2026-12-01T09:00:00-05:00\",\"endsAt\":\"2026-12-01T14:00:00-05:00\"}")
                 .andExpect(status().isCreated())), "$.id");
+        // Una competencia nueva siempre nace PROGRAMADA; los demás estados se alcanzan avanzando paso a paso.
+        if (!state.equals("PROGRAMADA")) {
+            changeStatus(coachSession, id, "EN_CURSO").andExpect(status().isOk());
+        }
+        if (state.equals("FINALIZADA")) {
+            changeStatus(coachSession, id, "FINALIZADA").andExpect(status().isOk());
+        }
+        return id;
     }
 
     private static String body(ResultActions actions) throws Exception {

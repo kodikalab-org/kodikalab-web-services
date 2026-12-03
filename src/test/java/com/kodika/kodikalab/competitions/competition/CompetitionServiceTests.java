@@ -2,6 +2,7 @@ package com.kodika.kodikalab.competitions.competition;
 
 import com.kodika.kodikalab.common.exception.BadRequestException;
 import com.kodika.kodikalab.common.exception.ConflictException;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccessService;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
@@ -13,6 +14,7 @@ import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembershipService;
 import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
 import com.kodika.kodikalab.teams.groupmembership.dto.GroupMemberData;
+import com.kodika.kodikalab.teams.studygroup.GroupStatus;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
 import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
 import com.kodika.kodikalab.teams.studygroup.dto.StudyGroupSummary;
@@ -55,6 +57,7 @@ class CompetitionServiceTests {
     PasswordEncoder encoder;
     EntityManager entityManager;
     GroupMembershipService memberships;
+    CompetitionAccessService access;
     CompetitionService service;
     User coach;
 
@@ -66,10 +69,17 @@ class CompetitionServiceTests {
         encoder = mock(PasswordEncoder.class);
         entityManager = mock(EntityManager.class);
         memberships = mock(GroupMembershipService.class);
-        service = new CompetitionServiceImpl(repository, groups, resolver, encoder, entityManager, memberships);
+        access = mock(CompetitionAccessService.class);
+        service = new CompetitionServiceImpl(repository, groups, resolver, encoder, entityManager, memberships, access);
         coach = user(10, Role.COACH, UserStatus.ACTIVO);
         when(resolver.currentUser()).thenReturn(coach);
         when(groups.findSummaryById(1)).thenReturn(Optional.of(new StudyGroupSummary(1, 10)));
+        when(entityManager.find(StudyGroup.class, 1)).thenAnswer(invocation -> {
+            StudyGroup group = new StudyGroup();
+            group.setId(1);
+            group.setStatus(GroupStatus.ACTIVO);
+            return group;
+        });
         when(entityManager.getReference(StudyGroup.class, 1)).thenAnswer(invocation -> {
             StudyGroup group = new StudyGroup();
             group.setId(1);
@@ -123,14 +133,38 @@ class CompetitionServiceTests {
     }
 
     @Test
-    void acceptsExplicitValuesIncludingFinishedCompetitionForPastEvents() {
+    void acceptsExplicitValuesAndAlwaysStoresAScheduledCompetition() {
         var response = service.create(request(1, "ICPC Regional", "Evento oficial", CompetitionAccessType.PUBLICO_GRUPO,
-                null, PenaltyRule.IOI_POINTS, 15, CompetitionStatus.FINALIZADA, START, END));
+                null, PenaltyRule.IOI_POINTS, 15, CompetitionStatus.PROGRAMADA, START, END));
 
         assertThat(response.penaltyRule()).isEqualTo(PenaltyRule.IOI_POINTS);
         assertThat(response.scoreboardFreezeMinutes()).isEqualTo(15);
-        assertThat(response.status()).isEqualTo(CompetitionStatus.FINALIZADA);
+        assertThat(response.status()).isEqualTo(CompetitionStatus.PROGRAMADA);
         assertThat(response.description()).isEqualTo("Evento oficial");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CompetitionStatus.class, names = {"EN_CURSO", "FINALIZADA"})
+    void rejectsAnInitialStatusOtherThanScheduled(CompetitionStatus status) {
+        assertThatThrownBy(() -> service.create(request(1, "ICPC Regional", null, null, null, null, null, status,
+                START, END))).isInstanceOfSatisfying(CompetitionValidationException.class,
+                exception -> assertThat(exception.getErrors()).containsKey("status"));
+        verify(repository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = GroupStatus.class, names = {"BORRADOR", "ARCHIVADO"})
+    void requiresAnActiveGroup(GroupStatus groupStatus) {
+        when(entityManager.find(StudyGroup.class, 1)).thenAnswer(invocation -> {
+            StudyGroup group = new StudyGroup();
+            group.setId(1);
+            group.setStatus(groupStatus);
+            return group;
+        });
+
+        assertThatThrownBy(() -> service.create(request(1, "Simulacro", null, null, null, null, null, null, START,
+                END))).isInstanceOf(ConflictException.class).hasMessageContaining("grupo debe estar activo");
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -570,5 +604,38 @@ class CompetitionServiceTests {
         user.setRole(role);
         user.setStatus(status);
         return user;
+    }
+
+    @Test
+    void listFlagsPrivateContestsAndWhetherThePractitionerAlreadyHasAccess() {
+        when(resolver.currentUser()).thenReturn(user(11, Role.PRACTICANTE, UserStatus.ACTIVO));
+        when(memberships.findMembersByTeamId(1)).thenReturn(List.of(
+                new com.kodika.kodikalab.teams.groupmembership.dto.GroupMemberData(5, 1, 11, "Ana",
+                        MembershipStatus.ACTIVO)));
+        CompetitionListItem open = item(7, CompetitionStatus.EN_CURSO, 0L);
+        CompetitionListItem locked = privateItem(8);
+        CompetitionListItem unlocked = privateItem(9);
+        when(repository.findListItemsByTeamId(1)).thenReturn(List.of(open, locked, unlocked));
+        when(access.grantedCompetitionIds(any())).thenReturn(java.util.Set.of(9));
+
+        var items = service.listByTeam(1).items();
+
+        assertThat(items).extracting(CompetitionListItem::requiresKey).containsExactly(false, true, true);
+        assertThat(items).extracting(CompetitionListItem::hasAccess).containsExactly(true, false, true);
+    }
+
+    @Test
+    void theOwningCoachAlwaysHasAccessToPrivateContests() {
+        when(repository.findListItemsByTeamId(1)).thenReturn(List.of(privateItem(8)));
+
+        var items = service.listByTeam(1).items();
+
+        assertThat(items.get(0).requiresKey()).isTrue();
+        assertThat(items.get(0).hasAccess()).isTrue();
+    }
+
+    private static CompetitionListItem privateItem(int id) {
+        return new CompetitionListItem(id, "Privada " + id, null, CompetitionAccessType.PRIVADO_PASS,
+                PenaltyRule.ICPC_20_MIN, 300, 60, CompetitionStatus.EN_CURSO, START, END, 0L);
     }
 }

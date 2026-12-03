@@ -3,6 +3,7 @@ package com.kodika.kodikalab.architecture;
 import com.kodika.kodikalab.analytics.TeamRankingSnapshot;
 import com.kodika.kodikalab.competitions.category.Category;
 import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccess;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblem;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolution;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResult;
@@ -15,6 +16,8 @@ import com.kodika.kodikalab.profiles.practitioner.PractitionerProfile;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembership;
 import com.kodika.kodikalab.security.JwtService;
 import com.kodika.kodikalab.support.Bearer;
+import com.kodika.kodikalab.agent.history.AgentConversation;
+import com.kodika.kodikalab.agent.history.AgentMessage;
 import com.kodika.kodikalab.teams.studygroup.StudyGroup;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
@@ -25,7 +28,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -35,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -62,13 +66,17 @@ class RuntimeBoundaryTests {
                         Competition.class.getName(), CompetitionProblem.class.getName(),
                         ProblemResolution.class.getName(), Category.class.getName(), Problem.class.getName(),
                         Topic.class.getName(), ProblemTopic.class.getName(), Material.class.getName(),
-                        TeamRankingSnapshot.class.getName(), OfficialResult.class.getName());
+                        TeamRankingSnapshot.class.getName(), OfficialResult.class.getName(),
+                        AgentConversation.class.getName(), AgentMessage.class.getName(),
+                        CompetitionAccess.class.getName());
         assertThat(context.getBeansOfType(JpaRepository.class).keySet())
                 .containsExactlyInAnyOrder("userRepository", "practitionerProfileRepository",
                         "coachProfileRepository", "studyGroupRepository", "groupMembershipRepository",
                         "competitionRepository", "competitionProblemRepository", "problemResolutionRepository",
                         "categoryRepository", "problemRepository", "topicRepository", "problemTopicRepository",
-                        "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository");
+                        "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository",
+                        "agentConversationRepository", "agentMessageRepository",
+                        "competitionAccessRepository");
         assertThat(context.containsBean("legacyAuthController")).isFalse();
         assertThat(context.containsBean("legacyAuthService")).isFalse();
     }
@@ -82,18 +90,46 @@ class RuntimeBoundaryTests {
                 .containsExactlyInAnyOrder("/auth/register", "/auth/login", "/auth/recovery", "/auth/recovery-code",
                         "/auth/password-reset/request", "/auth/password-reset/verify", "/auth/password-reset/confirm",
                         "/users/me", "/users/me", "/users/me/codeforces/stats",
-                        "/analytics/teams/{teamId}/standings", "/analytics/teams/{teamId}/weaknesses", "/competitions",
+                        "/analytics/teams/{teamId}/standings", "/analytics/teams/{teamId}/weaknesses", "/analytics/teams/{teamId}/summary",
+                        "/competitions",
                         "/competitions", "/competitions/{competitionId}/status", "/competitions/{competitionId}/standings",
                         "/competitions/{competitionId}/official-result", "/competitions/{competitionId}/official-result",
                         "/competitions/{competitionId}/official-result", "/competitions/teams/{teamId}/official-results",
                         "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions",
+                        "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions/codeforces",
+                        "/competitions/{competitionId}/access",
                         "/analytics/teams/{teamId}/progress/me", "/analytics/teams/{teamId}/progress/me/topics",
                         "/teams", "/teams", "/teams/me", "/teams/{id}/join", "/teams/join-by-code", "/teams/{id}/memberships",
                         "/teams/{id}/memberships/{memberId}", "/teams/{id}/draft", "/teams/{id}/publish",
                         "/teams/{id}/memberships/{memberId}/clarification",
+                        "/teams/{id}", "/teams/{id}/archive", "/teams/{id}/leave", "/teams/{id}/members",
                         "/problems", "/problems", "/problems/assign", "/problems/assigned",
                         "/problems/codeforces/import", "/problems/codeforces/search",
-                        "/problems/assigned/{competitionProblemId}");
+                        "/problems/assigned/{competitionProblemId}", "/agent/chat", "/agent/transcribe", "/agent/confirm", "/agent/reject",
+                        "/agent/conversations", "/agent/conversations/{id}", "/agent/conversations/{id}",
+                        "/agent/conversations/{id}", "/knowledge/resources",
+                        "/knowledge/resources/for-problem/{competitionProblemId}", "/knowledge/documents",
+                        "/knowledge/documents", "/knowledge/documents/{documentId}");
+    }
+
+    @Test
+    @Transactional
+    void documentManagementIsOnlyForCoachesButResourcesAreForEveryone() throws Exception {
+        User practitioner = new User();
+        practitioner.setFullName("Prueba Recursos");
+        practitioner.setEmail("recursos." + UUID.randomUUID() + "@test.com");
+        practitioner.setPasswordHash("$2a$10$sin-uso");
+        practitioner.setRole(Role.PRACTICANTE);
+        practitioner.setStatus(UserStatus.ACTIVO);
+        practitioner.setCreatedAt(OffsetDateTime.now());
+        users.saveAndFlush(practitioner);
+        var token = Bearer.of(jwt.issue(practitioner).token());
+
+        mvc.perform(get("/api/knowledge/documents").contextPath("/api").with(token)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/knowledge/documents").contextPath("/api")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/knowledge/resources").contextPath("/api")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/knowledge/documents/" + UUID.randomUUID()).contextPath("/api").with(token))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -112,7 +148,7 @@ class RuntimeBoundaryTests {
 
         // GET /teams lista los grupos disponibles (US-04/US-05).
         mvc.perform(get("/api/teams").contextPath("/api").with(token)).andExpect(status().isOk());
-        for (String path : new String[]{"/teams/1/members", "/analytics/teams/1/topics"}) {
+        for (String path : new String[]{"/analytics/teams/1/topics"}) {
             mvc.perform(get("/api" + path).contextPath("/api").with(token)).andExpect(status().isNotFound());
         }
         // El catálogo y los problemas asignados (US-07/US-08) existen y exigen token: sin él, 401 y no 404.

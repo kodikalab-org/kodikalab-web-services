@@ -1,6 +1,9 @@
 package com.kodika.kodikalab.analytics;
 
 import java.sql.Connection;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesClient;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesSubmission;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
@@ -16,7 +19,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,6 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class IndependentProgressIntegrationTests {
     private static final String SCHEMA = "independent_progress_test_" + UUID.randomUUID().toString().replace("-", "");
     private static boolean schemaCreated;
+    @MockitoBean(extraInterfaces = com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesProblemClient.class)
+    CodeforcesClient codeforces;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
@@ -101,6 +106,39 @@ class IndependentProgressIntegrationTests {
         secondAssigned = assign(secondTeam, sharedProblem);
         practitionerSession = login(practitioner);
         coachSession = login(coach);
+    }
+
+    @Test
+    void verifyingOnCodeforcesStoresRealResultsOnceAndOnlyForThePractitioner() throws Exception {
+        jdbc.update("UPDATE problema SET plataforma_origen = 'CODEFORCES', codigo_origen = '2279E' WHERE id = ?",
+                sharedProblem);
+        jdbc.update("UPDATE practicante SET codeforces_handle = 'tester' WHERE usuario_id = ?", practitioner.id());
+        // Los envíos deben caer dentro de la ventana de la competencia (inicio <= envío <= fin).
+        jdbc.update("UPDATE competencia SET fecha_fin = CURRENT_TIMESTAMP + INTERVAL '1 hour' WHERE id = "
+                + "(SELECT competencia_id FROM competencia_problema WHERE id = ?)", firstAssigned);
+        long sent = java.time.Instant.now().minusSeconds(3600).getEpochSecond();
+        org.mockito.Mockito.when(codeforces.findRecentSubmissions("tester", 1000)).thenReturn(List.of(
+                new CodeforcesSubmission(sent, 2279, "E", null, "WRONG_ANSWER", 1L, 24, "C++23", 46, 102_400L),
+                new CodeforcesSubmission(sent + 60, 2279, "E", null, "OK", 2L, 65, "C++23", 1765, 102_400L)));
+        String path = registerPath(firstTeam, firstAssigned) + "/codeforces";
+
+        register(firstTeam, firstAssigned, practitionerSession, 409);
+        mvc.perform(post(path).contextPath("/api").with(Bearer.of(coachSession))).andExpect(status().isForbidden());
+        mvc.perform(post(path).contextPath("/api").with(Bearer.of(practitionerSession)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.found").value(2))
+                .andExpect(jsonPath("$.imported").value(2))
+                .andExpect(jsonPath("$.progress.acceptedProblems").value(1));
+        mvc.perform(post(path).contextPath("/api").with(Bearer.of(practitionerSession)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.imported").value(0));
+
+        assertThat(count(firstMembership)).isEqualTo(2);
+        assertThat(count(secondMembership)).isZero();
+        mvc.perform(get("/api/problems/assigned/" + firstAssigned).contextPath("/api")
+                        .with(Bearer.of(practitionerSession)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attempts[1].externalVerdict").value("WRONG_ANSWER"))
+                .andExpect(jsonPath("$.attempts[1].passedTests").value(24))
+                .andExpect(jsonPath("$.attempts[1].externalSubmissionId").value(1));
     }
 
     @Test
@@ -266,6 +304,9 @@ class IndependentProgressIntegrationTests {
         standings(secondTeam);
         var otherSnapshot = snapshot(secondTeam);
         register(firstTeam, addedAssignment, practitionerSession, 201);
+        // El reporte de temas solo cuenta competencias finalizadas: se cierra tras registrar (estaba EN_CURSO).
+        jdbc.update("UPDATE competencia SET estado = 'FINALIZADA' WHERE id = "
+                + "(SELECT competencia_id FROM competencia_problema WHERE id = ?)", addedAssignment);
         mvc.perform(get("/api/analytics/teams/" + firstTeam + "/standings").contextPath("/api").with(Bearer.of(coachSession)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.members[0].acceptedProblems").value(2));
         mvc.perform(get("/api/analytics/teams/" + firstTeam + "/weaknesses").contextPath("/api").with(Bearer.of(coachSession)))
@@ -318,6 +359,8 @@ class IndependentProgressIntegrationTests {
 
     private void confirmedOfficialResult(int assignedId) throws Exception {
         int competition = jdbc.queryForObject("SELECT competencia_id FROM competencia_problema WHERE id = ?", Integer.class, assignedId);
+        // El resultado oficial se confirma al finalizar la competencia, que estaba EN_CURSO mientras se registraba.
+        jdbc.update("UPDATE competencia SET estado = 'FINALIZADA' WHERE id = ?", competition);
         mvc.perform(post("/api/competitions/" + competition + "/official-result").contextPath("/api").with(Bearer.of(coachSession))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"finalPosition\":1,\"solvedProblems\":1,\"confirm\":true}"))
                 .andExpect(status().isCreated());
@@ -362,7 +405,8 @@ class IndependentProgressIntegrationTests {
 
     private int problem() {
         int id = jdbc.queryForObject("""
-                INSERT INTO problema(titulo, url_problema) VALUES ('Problema Prueba', 'https://example.com/problem') RETURNING id
+                INSERT INTO problema(titulo, url_problema, plataforma_origen)
+                VALUES ('Problema Prueba', 'https://example.com/problem', 'CSES') RETURNING id
                 """, Integer.class);
         jdbc.update("INSERT INTO problema_tema(problema_id, tema_id) VALUES (?, ?)", id, topicId);
         return id;
@@ -372,7 +416,7 @@ class IndependentProgressIntegrationTests {
         int competition = jdbc.queryForObject("""
                 INSERT INTO competencia(grupo_id, nombre_evento, fecha_inicio, fecha_fin, estado)
                 VALUES (?, 'Competencia Prueba', CURRENT_TIMESTAMP - INTERVAL '6 hours',
-                    CURRENT_TIMESTAMP - INTERVAL '1 hour', 'FINALIZADA') RETURNING id
+                    CURRENT_TIMESTAMP - INTERVAL '1 hour', 'EN_CURSO') RETURNING id
                 """, Integer.class, groupId);
         return jdbc.queryForObject("""
                 INSERT INTO competencia_problema(competencia_id, problema_id, orden_letra) VALUES (?, ?, 'A') RETURNING id

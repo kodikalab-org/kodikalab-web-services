@@ -1,6 +1,6 @@
 package com.kodika.kodikalab.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.kodika.kodikalab.security.JwtAuthenticationFilter;
 import com.kodika.kodikalab.security.JwtProperties;
 import com.kodika.kodikalab.security.JwtService;
@@ -77,6 +77,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/teams").hasRole(COACH)                                // US-04
                         .requestMatchers(HttpMethod.PATCH, "/teams/{id}/draft").hasRole(COACH)                    // US-04
                         .requestMatchers(HttpMethod.POST, "/teams/{id}/publish").hasRole(COACH)                   // US-04
+                        .requestMatchers(HttpMethod.PATCH, "/teams/{id}").hasRole(COACH)                          // hub
+                        .requestMatchers(HttpMethod.POST, "/teams/{id}/archive").hasRole(COACH)                   // hub
                         .requestMatchers(HttpMethod.GET, "/teams/{id}/memberships").hasRole(COACH)                // US-06
                         .requestMatchers(HttpMethod.PATCH, "/teams/{id}/memberships/{memberId}").hasRole(COACH)   // US-06
                         .requestMatchers(HttpMethod.POST, "/problems", "/problems/assign").hasRole(COACH)         // US-07
@@ -88,15 +90,19 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/competitions/teams/{teamId}/official-results")
                         .hasRole(COACH)                                                                           // US-13
                         .requestMatchers(HttpMethod.GET, "/analytics/teams/{teamId}/weaknesses").hasRole(COACH)   // US-12
+                        .requestMatchers(HttpMethod.GET, "/analytics/teams/{teamId}/summary").hasRole(COACH)      // US-17
+                        .requestMatchers("/knowledge/documents", "/knowledge/documents/**").hasRole(COACH)       // Recursos
 
                         // Solo PRACTICANTE
                         .requestMatchers(HttpMethod.GET, "/users/me/codeforces/stats").hasRole(PRACTICANTE)
                         .requestMatchers(HttpMethod.POST, "/teams/{id}/join").hasRole(PRACTICANTE)                // US-05
                         .requestMatchers(HttpMethod.POST, "/teams/join-by-code").hasRole(PRACTICANTE)             // US-05
+                        .requestMatchers(HttpMethod.POST, "/teams/{id}/leave").hasRole(PRACTICANTE)               // hub
                         .requestMatchers(HttpMethod.POST, "/teams/{id}/memberships/{memberId}/clarification")
                         .hasRole(PRACTICANTE)                                                                     // US-06
                         .requestMatchers(HttpMethod.POST,
-                                "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions")
+                                "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions",
+                                "/competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions/codeforces")
                         .hasRole(PRACTICANTE)                                                                     // US-09/14
                         .requestMatchers(HttpMethod.GET, "/analytics/teams/{teamId}/progress/me")
                         .hasRole(PRACTICANTE)                                                                     // US-14
