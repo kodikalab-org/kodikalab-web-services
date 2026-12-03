@@ -1,4 +1,4 @@
-﻿package com.kodika.kodikalab.agent.knowledge;
+package com.kodika.kodikalab.agent.knowledge;
 
 import com.kodika.kodikalab.agent.knowledge.dto.KnowledgeChunkResponse;
 import com.kodika.kodikalab.agent.knowledge.dto.KnowledgeIngestRequest;

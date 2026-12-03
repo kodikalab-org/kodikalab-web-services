@@ -1,4 +1,4 @@
-﻿package com.kodika.kodikalab.agent.knowledge;
+package com.kodika.kodikalab.agent.knowledge;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

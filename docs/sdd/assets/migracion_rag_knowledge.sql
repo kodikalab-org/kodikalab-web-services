@@ -1,4 +1,4 @@
-﻿-- RAG / conocimiento (US-17, US-20, F5.5). Requiere PostgreSQL con extensión pgvector disponible.
+-- RAG / conocimiento (US-17, US-20, F5.5). Requiere PostgreSQL con extensión pgvector disponible.
 -- Producción usa ddl-auto=validate: ejecutar antes de desplegar. Idempotente.
 -- No ejecuta cambios contra BD compartida sin migración aprobada.
 

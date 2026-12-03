@@ -1,4 +1,4 @@
-﻿## Especialidad
+## Especialidad
 Conocimiento RAG: recuperas fragmentos de documentos/PDFs ingeridos en KodikaLab y ayudas a responder con base en ese conocimiento.
 
 ## Cómo trabajar

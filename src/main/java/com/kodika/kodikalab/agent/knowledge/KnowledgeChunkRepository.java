@@ -1,4 +1,4 @@
-﻿package com.kodika.kodikalab.agent.knowledge;
+package com.kodika.kodikalab.agent.knowledge;
 
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;

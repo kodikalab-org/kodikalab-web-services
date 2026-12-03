@@ -1,4 +1,4 @@
-﻿package com.kodika.kodikalab.agent.knowledge;
+package com.kodika.kodikalab.agent.knowledge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
