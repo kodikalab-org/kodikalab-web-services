@@ -14,6 +14,8 @@ spring:
         temperature: 0
       embedding:
         model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+        # OpenAI admite pedir menos dimensiones; el conocimiento usa 512 (kodikalab.knowledge.dimensions).
+        dimensions: ${KNOWLEDGE_DIMENSIONS:512}
       audio:
         transcription:
           model: ${OPENAI_TRANSCRIPTION_MODEL:whisper-1}

@@ -9,8 +9,10 @@ import static org.mockito.Mockito.when;
 
 import com.kodika.kodikalab.agent.app.dto.AgentResponse;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
+import com.kodika.kodikalab.analytics.TeamPerformanceSummaryService;
 import com.kodika.kodikalab.analytics.TeamTopicReportService;
 import com.kodika.kodikalab.analytics.TopicReportDataException;
+import com.kodika.kodikalab.analytics.dto.TeamPerformanceSummary;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse.TopicPerformance;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
@@ -40,8 +42,9 @@ class InsightToolsTests {
     private final StudyGroupService groups = mock(StudyGroupService.class);
     private final TeamTopicReportService reports = mock(TeamTopicReportService.class);
     private final ProblemRecommendationService recommendations = mock(ProblemRecommendationService.class);
+    private final TeamPerformanceSummaryService summaries = mock(TeamPerformanceSummaryService.class);
     private final ToolCallback[] callbacks =
-            ToolCallbacks.from(new InsightTools(currentUser, groups, reports, recommendations));
+            ToolCallbacks.from(new InsightTools(currentUser, groups, reports, recommendations, summaries));
     private final ToolCallback weakTopics = callback("getWeakTopics");
     private final ToolCallback recommend = callback("recommendProblems");
     private final ResponseData data = new ResponseData();
@@ -269,6 +272,57 @@ class InsightToolsTests {
                 .thenThrow(new ForbiddenException("No tiene autorización"));
 
         assertThat(call(recommend, "{}", 99)).contains("DENIED");
+    }
+
+    @Test
+    void summaryToolUsesTheServiceAndPassesTheDataThroughKeepingTheSplit() {
+        when(summaries.getSummary(7)).thenReturn(new TeamPerformanceSummary(7, "Algoritmos Básicos",
+                java.time.OffsetDateTime.parse("2026-12-03T10:00:00Z"), null,
+                TeamPerformanceSummary.Status.LIMITED_ACTIVITY,
+                new TeamPerformanceSummary.Metrics(3, 4, 2, new BigDecimal("50.00"), 1, null),
+                List.of(), List.of(new TeamPerformanceSummary.TopicInsight("Grafos", "cobertura 25%")),
+                List.of("Resolvió 2 de 4"), List.of("Solo hay 1 competencia finalizada"),
+                List.of("Resultado oficial de la última competencia")));
+
+        String result = call(callback("summarizeTeamPerformance"), "{}", 7);
+
+        verify(summaries).getSummary(7);
+        assertThat(result).contains("\"status\":\"OK\"").contains("Por reforzar: Grafos (cobertura 25%)")
+                .contains("Confirmado: Resolvió 2 de 4")
+                .contains("Requiere más evidencia: Solo hay 1 competencia finalizada")
+                .contains("No disponible: Resultado oficial de la última competencia");
+    }
+
+    @Test
+    void summaryToolWithoutDataSaysInsufficientAndConcludesNothing() {
+        when(summaries.getSummary(7)).thenReturn(new TeamPerformanceSummary(7, "Algoritmos Básicos",
+                java.time.OffsetDateTime.parse("2026-12-03T10:00:00Z"), null, TeamPerformanceSummary.Status.NO_DATA,
+                new TeamPerformanceSummary.Metrics(0, 0, 0, null, 0, null), List.of(), List.of(), List.of(),
+                List.of(), List.of("Problemas asignados en competencias finalizadas")));
+
+        String result = call(callback("summarizeTeamPerformance"), "{}", 7);
+
+        assertThat(result).contains("INSUFFICIENT_DATA").contains("No disponible: Problemas asignados")
+                .doesNotContain("Fortaleza").doesNotContain("Por reforzar");
+    }
+
+    @Test
+    void summaryToolDeniesNonOwnersAndPractitionersWithoutReadingData() {
+        when(summaries.getSummary(99)).thenThrow(new ForbiddenException("No tiene autorización"));
+        assertThat(call(callback("summarizeTeamPerformance"), "{}", 99)).contains("DENIED")
+                .contains("No tiene autorización");
+
+        when(user.getRole()).thenReturn(Role.PRACTICANTE);
+        assertThat(call(callback("summarizeTeamPerformance"), "{}", 7)).contains("DENIED")
+                .contains("Solo el coach del grupo puede consultar su resumen de desempeño")
+                .doesNotContain("reporte de temas");
+        verify(summaries, never()).getSummary(7);
+    }
+
+    @Test
+    void summaryToolOnlyExposesTheTeamNameToTheModel() {
+        assertThat(callback("summarizeTeamPerformance").getToolDefinition().inputSchema()).contains("teamName")
+                .doesNotContain("teamId").doesNotContain("userId");
     }
 
     private ToolCallback callback(String name) {

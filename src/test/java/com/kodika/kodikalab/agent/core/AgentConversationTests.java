@@ -42,6 +42,13 @@ class AgentConversationTests {
         }
     }
 
+    static class FaqSample {
+        @Tool(name = "searchFaq", description = "Sample FAQ")
+        public String faq(String query) {
+            return "FAQ";
+        }
+    }
+
     private final ChatModel model = mock(ChatModel.class);
     private final User user = mock(User.class);
     private AgentService service;
@@ -64,7 +71,7 @@ class AgentConversationTests {
                 new AgentDefinition("insights", "Team performance", Set.of(Role.COACH), false,
                         List.of(new SampleTools())),
                 new AgentDefinition("teams", "Search training groups", Set.of(Role.PRACTICANTE), false, List.of()),
-                new AgentDefinition("info", "How to use the platform", both, true, List.of()),
+                new AgentDefinition("info", "How to use the platform", both, true, List.of(new FaqSample())),
                 new AgentDefinition(AgentService.CONVERSATION_AGENT, "Conversation", both, false, List.of()));
         service = new AgentService(currentUser, new RoutingWorkflow(), agents, models, clients,
                 new AgentRateLimiter(Clock.systemUTC()), new NavigationWorkflow(),
@@ -96,13 +103,18 @@ class AgentConversationTests {
     }
 
     @Test
-    void howToUseThePlatformIsAnsweredWithTheStaticGuideInsteadOfAnUnavailableNotice() {
-        modelAnswers("{\"agent\":\"info\"}", "Puedes ver tu progreso en Progreso por tema.");
+    void howToUseThePlatformIsAnsweredByTheInfoAgentFromItsFaqToolAndNotFromAStaticGuide() {
+        modelAnswers("{\"agent\":\"info\"}", "Según «¿Cómo me uno a un grupo?», pulsa Unirme.");
 
-        assertThat(chat("¿Cómo uso KodikaLab?").agent()).isEqualTo("general");
-        assertThat(conversationPrompt().getSystemMessage().getText())
-                .contains("Guía de KodikaLab", "Si la persona es practicante", "La persona es practicante")
-                .doesNotContain("todavía no está disponible para realizarse");
+        var response = chat("¿Cómo me uno a un grupo?");
+
+        assertThat(response.agent()).isEqualTo("info");
+        assertThat(response.message()).contains("¿Cómo me uno a un grupo?");
+        var prompt = conversationPrompt();
+        assertThat(prompt.getSystemMessage().getText()).contains("searchFaq", "No completes con conocimiento general")
+                .doesNotContain("Guía de KodikaLab: KodikaLab es una plataforma", "todavía no está disponible para realizarse");
+        var options = (ToolCallingChatOptions) prompt.getOptions();
+        assertThat(options.getToolCallbacks()).isNotEmpty();
     }
 
     @Test

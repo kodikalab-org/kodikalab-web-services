@@ -108,7 +108,7 @@ class AgentLiveTests {
                         "1200", ProblemRecommendation.Source.CATALOG, "motivo")),
                 1100, 1400, List.of()));
         var tools = new InsightTools(currentUser, mock(StudyGroupService.class), mock(TeamTopicReportService.class),
-                recommendations);
+                recommendations, mock(com.kodika.kodikalab.analytics.TeamPerformanceSummaryService.class));
 
         runner.run(context -> {
             var service = new AgentService(currentUser, new RoutingWorkflow(), agents(tools),
@@ -141,7 +141,7 @@ class AgentLiveTests {
 
     private static List<AgentDefinition> agents(InsightTools tools) {
         var catalog = new AgentCatalog();
-        return List.of(catalog.insightsAgent(tools), catalog.teamsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.TeamsTools.class)), catalog.actionsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.ActionsTools.class)), catalog.infoAgent(),
+        return List.of(catalog.insightsAgent(tools), catalog.teamsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.TeamsTools.class)), catalog.actionsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.ActionsTools.class)), catalog.infoAgent(mock(com.kodika.kodikalab.agent.app.tools.FaqTools.class)),
                 catalog.generalAgent(), catalog.practiceAgent(mock(PracticeTools.class)), catalog.navigationAgent());
     }
 }

@@ -22,11 +22,14 @@ spring:
         extra-body:
           include_reasoning: false
       embedding:
-        # La configuración de embeddings no se usa todavía: sin clave de Cohere reutiliza la de Groq para no impedir el arranque.
+        # Sin clave de Cohere reutiliza la de Groq para no impedir el arranque; entonces los embeddings fallan y el
+        # conocimiento degrada a búsqueda de texto (KnowledgeUnavailableException), sin afectar al resto del agente.
         api-key: ${COHERE_API_KEY:${GROQ_API_KEY}}
         base-url: https://api.cohere.ai/compatibility/v1
-        # embed-v4.0 devuelve 1536 dimensiones por defecto, como text-embedding-3-small, y cabe en un índice HNSW.
+        # embed-v4.0 devuelve 1536 dimensiones por defecto; se piden 512 (cabe en un índice HNSW y ocupa menos). Si el
+        # endpoint compatible ignora el parámetro, DimensionAdjustingEmbeddingModel recorta y renormaliza.
         model: ${COHERE_EMBEDDING_MODEL:embed-v4.0}
+        dimensions: ${KNOWLEDGE_DIMENSIONS:512}
       audio:
         transcription:
           model: ${GROQ_TRANSCRIPTION_MODEL:whisper-large-v3-turbo}

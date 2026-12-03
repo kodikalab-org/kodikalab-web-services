@@ -16,5 +16,8 @@ spring:
 server:
   forward-headers-strategy: framework
 kodikalab:
+  knowledge:
+    # En producción la tabla la crea docs/sdd/assets/migracion_conocimiento_rag.sql.
+    initialize-schema: false
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}

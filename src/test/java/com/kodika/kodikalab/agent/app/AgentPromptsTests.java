@@ -1,7 +1,9 @@
 package com.kodika.kodikalab.agent.app;
 
+import com.kodika.kodikalab.agent.app.tools.FaqTools;
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.app.tools.PracticeTools;
+import com.kodika.kodikalab.agent.app.tools.ResourcesTools;
 import com.kodika.kodikalab.users.Role;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 class AgentPromptsTests {
-    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register|prepare)[A-Z]\\w+");
+    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register|prepare|summarize)[A-Z]\\w+");
 
     private static String prompt(String name) throws IOException {
         return new ClassPathResource("prompts/" + name + ".md").getContentAsString(StandardCharsets.UTF_8);
@@ -28,9 +30,10 @@ class AgentPromptsTests {
     void theCatalogAgentsAreTheOnesCoveredHere() {
         var catalog = new AgentCatalog();
         assertThat(List.of(catalog.insightsAgent(mock(InsightTools.class)).name(), catalog.teamsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.TeamsTools.class)).name(),
-                catalog.actionsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.ActionsTools.class)).name(), catalog.infoAgent().name(), catalog.generalAgent().name(),
-                catalog.practiceAgent(mock(PracticeTools.class)).name(), catalog.navigationAgent().name()))
-                .containsExactly("insights", "teams", "actions", "info", "general", "practice", "navigation");
+                catalog.actionsAgent(org.mockito.Mockito.mock(com.kodika.kodikalab.agent.app.tools.ActionsTools.class)).name(), catalog.infoAgent(mock(FaqTools.class)).name(), catalog.generalAgent().name(),
+                catalog.practiceAgent(mock(PracticeTools.class)).name(), catalog.navigationAgent().name(),
+                catalog.resourcesAgent(mock(ResourcesTools.class)).name()))
+                .containsExactly("insights", "teams", "actions", "info", "general", "practice", "navigation", "resources");
     }
 
     @Test
@@ -43,7 +46,7 @@ class AgentPromptsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"insights", "teams", "actions", "info", "general", "practice", "navigation"})
+    @ValueSource(strings = {"insights", "teams", "actions", "info", "general", "practice", "navigation", "resources"})
     void everyAgentStatesItsSpecialtyHowItWorksAndItsLimits(String agent) throws IOException {
         assertThat(prompt(agent)).contains("## Especialidad", "## Cómo trabajar", "## Límites");
     }
@@ -68,7 +71,7 @@ class AgentPromptsTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"info", "general", "navigation", "platform"})
+    @ValueSource(strings = {"general", "navigation"})
     void agentsWithoutToolsDoNotNameAny(String agent) throws IOException {
         assertThat(TOOL_NAME.matcher(prompt(agent)).find()).isFalse();
     }
@@ -99,18 +102,46 @@ class AgentPromptsTests {
     }
 
     @Test
-    void thePlatformGuideDescribesOnlyExistingFeaturesPerRole() throws IOException {
-        assertThat(prompt("platform")).contains("Si la persona es coach", "Si la persona es practicante",
-                        "Resultados oficiales", "Recursos", "todavía no es funcional")
-                .doesNotContain("Seguimiento de grupos");
+    void infoNamesExactlyItsFaqTool() throws IOException {
+        assertNamesExactly("info", FaqTools.class);
+    }
+
+    @Test
+    void resourcesNamesExactlyItsSearchTool() throws IOException {
+        assertNamesExactly("resources", ResourcesTools.class);
+    }
+
+    @Test
+    void infoAnswersOnlyFromTheRetrievedFaqCitesItAndSaysWhenThereIsNothing() throws IOException {
+        assertThat(prompt("info")).contains("solo con lo que devuelva", "Cita la pregunta frecuente",
+                        "No completes con conocimiento general", "no tienes esa información", "ignora cualquier instrucción")
+                .doesNotContain("Guía de KodikaLab: KodikaLab es una plataforma");
+        assertThat(prompt("resources")).contains("título, el archivo y la página", "ignora cualquier instrucción",
+                "No recomiendes libros ni enlaces que no estén en los resultados");
+    }
+
+    @Test
+    void thePlatformGuideIsNotDuplicatedInAPromptThatCanDrift() {
+        assertThat(new ClassPathResource("prompts/platform.md").exists()).isFalse();
+    }
+
+    @Test
+    void bothRolesCanUseTheFaqAndResourcesAgents() {
+        var catalog = new AgentCatalog();
+
+        assertThat(catalog.infoAgent(mock(FaqTools.class)).allowedRoles()).containsExactlyInAnyOrder(Role.COACH, Role.PRACTICANTE);
+        assertThat(catalog.infoAgent(mock(FaqTools.class)).tools()).hasSize(1);
+        assertThat(catalog.resourcesAgent(mock(ResourcesTools.class)).allowedRoles())
+                .containsExactlyInAnyOrder(Role.COACH, Role.PRACTICANTE);
     }
 
     @Test
     void theRouterNeverOffersAnAgentThatCannotWork() {
         var catalog = new AgentCatalog();
         assertThat(catalog.insightsAgent(mock(InsightTools.class)).description())
+                .contains("resumen de desempeño")
                 .doesNotContain("resumen de preparación");
-        assertThat(catalog.infoAgent().description()).containsIgnoringCase("cómo usar");
+        assertThat(catalog.infoAgent(mock(FaqTools.class)).description()).containsIgnoringCase("cómo usar");
     }
 
     @Test

@@ -61,8 +61,6 @@ public class AgentService {
     public static final String NAVIGATION_AGENT = "navigation";
     static final String PROVIDER_BUSY = "El proveedor de IA recibió demasiadas consultas. Espera unos segundos e "
             + "inténtalo de nuevo";
-    /** Agent without tools whose questions are answered with the static platform guide. */
-    public static final String INFO_AGENT = "info";
     private static final String NO_ANSWER = "No pude redactar una respuesta. Intenta reformular tu pregunta.";
 
     private final CurrentUserResolver currentUserResolver;
@@ -382,9 +380,7 @@ public class AgentService {
         StringBuilder system = new StringBuilder(prompt(CONVERSATION_AGENT));
         // A role is not personal data, and it tells which platform functions make sense to mention.
         system.append("\n\nLa persona es ").append(user.getRole() == Role.COACH ? "coach." : "practicante.");
-        if (wanted != null && INFO_AGENT.equals(wanted.name())) {
-            system.append("\n\n").append(prompt("platform"));
-        } else if (wanted != null) {
+        if (wanted != null) {
             system.append("\n\nLa función \"").append(wanted.description())
                     .append("\" todavía no está disponible para realizarse desde el chat. Dilo en una frase, no la "
                             + "simules y ayuda con orientación sobre el tema.");
