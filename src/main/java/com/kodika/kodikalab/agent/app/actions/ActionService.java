@@ -4,33 +4,55 @@ import com.kodika.kodikalab.agent.app.context.PendingActionStore;
 import com.kodika.kodikalab.agent.app.context.PendingActionStore.*;
 import com.kodika.kodikalab.agent.app.dto.ActionInfo;
 import com.kodika.kodikalab.agent.app.dto.AgentResponse;
+import com.kodika.kodikalab.agent.app.dto.ChoicesInfo;
 import com.kodika.kodikalab.common.exception.*;
 import com.kodika.kodikalab.competitions.competition.CompetitionService;
 import com.kodika.kodikalab.competitions.competition.CompetitionStatus;
+import com.kodika.kodikalab.competitions.competition.dto.CompetitionListItem;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResultService;
+import com.kodika.kodikalab.competitions.officialresult.OfficialResultStatus;
 import com.kodika.kodikalab.competitions.officialresult.OfficialResultValidationException;
 import com.kodika.kodikalab.competitions.officialresult.dto.OfficialResultRequest;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
 import com.kodika.kodikalab.profiles.coach.CoachProfileService;
 import com.kodika.kodikalab.profiles.practitioner.PractitionerProfileService;
 import com.kodika.kodikalab.teams.groupmembership.GroupMembershipService;
+import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
 import com.kodika.kodikalab.teams.studygroup.*;
+import com.kodika.kodikalab.teams.studygroup.dto.MyTeamResponse;
+import com.kodika.kodikalab.teams.studygroup.dto.StudyGroupResponse;
 import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
 import jakarta.validation.Validator;
 import java.text.Normalizer;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ActionService {
+    private static final int MAX_OPTIONS = 10;
+    private static final String CHANGED = "Los datos de la propuesta cambiaron; prepara una nueva.";
+    private static final ZoneId ZONE = ZoneId.of("America/Lima");
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private final CurrentUserResolver currentUser;
     private final PendingActionStore store;
     private final StudyGroupService groups;
@@ -70,7 +92,18 @@ public class ActionService {
         Map<String, Object> supplied = new LinkedHashMap<>(changes);
         boolean reset = Boolean.TRUE.equals(supplied.remove("newAction"));
         Entry draft = store.edit(user.getId(), conversationId, type, supplied, reset);
-        return resolve(draft);
+        store.offer(draft, Map.of());
+        try {
+            return resolve(draft);
+        } catch (SelectionRequiredException selection) {
+            store.offer(draft, selection.changes());
+            throw selection;
+        }
+    }
+
+    /** The option of the caller's current draft whose message is exactly this text. */
+    public Optional<Selection> selection(String conversationId, String message) {
+        return store.selection(activeUser().getId(), conversationId, message);
     }
 
     public AgentResponse confirm(ActionDecisionRequest request) {
@@ -101,7 +134,7 @@ public class ActionService {
     public AgentResponse reject(ActionDecisionRequest request) {
         User user = activeUser();
         Entry entry = store.reject(user.getId(), request.conversationId(), request.actionId());
-        return response(entry, State.CANCELLED, "Acción cancelada. No se ejecutó ninguna operación.");
+        return response(entry, State.CANCELLED, "Cancelé la propuesta. No se hizo ningún cambio.");
     }
 
     public static ActionInfo info(Entry entry) {
@@ -110,74 +143,199 @@ public class ActionService {
     }
 
     private Entry resolve(Entry draft) {
-        Map<String, Object> f = draft.fields();
         return switch (draft.type()) {
-            case JOIN_GROUP -> {
-                String wanted = required(f, "groupName", "Indica el nombre del grupo; una recomendación sin nombre no identifica un grupo");
-                var eligible = search.search(new TeamSearchCriteria("cualquier horario", "cualquier nivel", List.of()));
-                var matches = eligible.stream().filter(m -> matches(wanted, m.group().name(), m.group().groupId())).toList();
-                if (matches.size() != 1) throw new BadRequestException("Selecciona un único grupo elegible por su nombre y etiqueta: "
-                        + eligible.stream().limit(10).map(m -> label(m.group().name(), m.group().groupId())).toList());
-                var group = matches.getFirst().group();
-                String effect = group.visibility() == GroupVisibility.PUBLICO ? "ingreso directo" : "solicitud PENDIENTE, sujeta a revisión del coach";
-                yield ready(draft, new Join(group.groupId()), "Grupo «" + group.name() + "» (#" + group.groupId() + "): " + effect + ". No se utiliza código de invitación.");
-            }
-            case CREATE_GROUP -> {
-                String name = required(f, "name", "Indica el nombre del grupo");
-                if (!(f.get("draft") instanceof Boolean draftMode)) throw new BadRequestException("Indica si deseas guardar un borrador o publicar el grupo");
-                GroupVisibility visibility;
-                try { visibility = GroupVisibility.valueOf((String) f.getOrDefault("visibility", "PUBLICO")); }
-                catch (IllegalArgumentException exception) { throw new BadRequestException("La visibilidad debe ser PUBLICO o PROTEGIDO"); }
-                if (visibility == GroupVisibility.ARCHIVADO) throw new BadRequestException("No se puede crear un grupo ARCHIVADO");
-                var request = new CreateStudyGroupRequest(name, text(f, "description"), text(f, "expectedLevel"),
-                        (Integer) f.get("maxCapacity"), text(f, "sessionSchedule"), visibility, draftMode);
-                validate(request);
-                if (!draftMode) {
-                    required(f, "expectedLevel", "Indica el nivel esperado para publicar");
-                    if (request.maxCapacity() == null) throw new BadRequestException("Indica el cupo para publicar");
-                }
-                yield ready(draft, new Create(request), "Crear " + (draftMode ? "borrador" : "grupo publicado") + " «" + name
-                        + "». Visibilidad: " + visibility + ". Nivel: " + shown(request.expectedLevel()) + ". Cupo: " + shown(request.maxCapacity())
-                        + ". Horario: " + shown(request.sessionSchedule()) + ". Descripción: " + shown(request.description()));
-            }
-            case OFFICIAL_RESULT -> {
-                String teamName = required(f, "teamName", "Indica el equipo del resultado");
-                var teams = groups.findMyTeams();
-                var own = teams.stream().filter(g -> matches(teamName, g.name(), g.groupId())).toList();
-                if (own.size() != 1) throw new BadRequestException("Selecciona un equipo a tu cargo: "
-                        + teams.stream().limit(10).map(g -> label(g.name(), g.groupId())).toList());
-                String competitionName = required(f, "competitionName", "Indica el nombre de la competencia; no se elegirá una arbitrariamente");
-                var availableCompetitions = competitions.listByTeam(own.getFirst().groupId()).items();
-                var candidates = availableCompetitions.stream().filter(c -> matches(competitionName, c.eventName(), c.id())).toList();
-                if (candidates.size() != 1) throw new BadRequestException("Selecciona una competencia de ese equipo: "
-                        + availableCompetitions.stream().limit(10).map(c -> label(c.eventName(), c.id())).toList());
-                var competition = candidates.getFirst();
-                if (!(f.get("confirm") instanceof Boolean confirmed)) throw new BadRequestException("Indica si guardarás el resultado PENDIENTE o CONFIRMADO oficialmente");
-                Integer position = (Integer) f.get("finalPosition");
-                Integer solved = (Integer) f.get("solvedProblems");
-                if (position != null && position <= 0) throw new BadRequestException("La posición debe ser mayor que cero");
-                if (solved != null && solved < 0) throw new BadRequestException("Los problemas resueltos no pueden ser negativos");
-                if (confirmed && (position == null || solved == null)) throw new BadRequestException("Para confirmar oficialmente, indica posición y problemas resueltos");
-                if (confirmed && competition.status() != CompetitionStatus.FINALIZADA) throw new BadRequestException("La competencia debe estar FINALIZADA");
-                try {
-                    results.get(competition.id());
-                    throw new ConflictException("La competencia ya tiene un resultado; esta acción solo permite registrar uno nuevo");
-                } catch (NotFoundException absent) {
-                    // La competencia ya fue validada por el listado autorizado.
-                }
-                var request = new OfficialResultRequest(position, solved, confirmed);
-                yield ready(draft, new Official(competition.id(), request), "Registrar resultado " + (confirmed ? "CONFIRMADO" : "PENDIENTE")
-                        + " de «" + competition.eventName() + "» (#" + competition.id() + "), equipo «" + own.getFirst().name()
-                        + "». Posición: " + shown(position) + ". Problemas resueltos: " + shown(solved) + ".");
-            }
+            case JOIN_GROUP -> resolveJoin(draft);
+            case CREATE_GROUP -> resolveCreate(draft);
+            case OFFICIAL_RESULT -> resolveOfficial(draft);
         };
+    }
+
+    private Entry resolveJoin(Entry draft) {
+        var eligible = search.search(new TeamSearchCriteria("cualquier horario", "cualquier nivel", List.of()))
+                .stream().map(TeamSearchService.Match::group).toList();
+        if (eligible.isEmpty()) throw new BadRequestException("Ahora no hay grupos disponibles a los que puedas unirte.");
+        String wanted = text(draft.fields(), "groupName");
+        var matches = isBlank(wanted) ? List.<StudyGroupResponse>of()
+                : eligible.stream().filter(g -> matches(wanted, g.name(), g.groupId())).toList();
+        if (matches.size() != 1) {
+            String message = isBlank(wanted) ? "¿A qué grupo quieres unirte? Elige uno de la lista."
+                    : matches.isEmpty() ? "No encontré un grupo disponible con ese nombre. Elige uno de la lista."
+                    : "Hay varios grupos con ese nombre. Elige a cuál quieres unirte.";
+            throw selection(message, "Elige un grupo", matches.isEmpty() ? eligible : matches,
+                    StudyGroupResponse::name, ActionService::details,
+                    (g, label) -> "Quiero unirme al grupo «" + label + "»",
+                    g -> Map.of("groupName", reference(g.name(), g.groupId())));
+        }
+        var group = matches.getFirst();
+        String effect = group.visibility() == GroupVisibility.PUBLICO
+                ? "Entrarás directamente."
+                : "Se enviará una solicitud que el coach debe aprobar.";
+        return ready(draft, new Join(group.groupId()), "Unirte al grupo «" + group.name() + "»"
+                + parenthesis(joined(level(group.expectedLevel()), schedule(group.sessionSchedule()))) + ". " + effect);
+    }
+
+    private Entry resolveCreate(Entry draft) {
+        Map<String, Object> f = draft.fields();
+        String name = required(f, "name", "¿Qué nombre tendrá el grupo?");
+        if (!(f.get("draft") instanceof Boolean draftMode)) {
+            throw selection("¿Quieres guardar el grupo como borrador o publicarlo?", "¿Cómo guardo el grupo?",
+                    List.of(true, false), mode -> mode ? "Borrador" : "Publicar",
+                    mode -> mode ? "Solo tú lo ves y puedes completarlo después" : "Queda visible; requiere nivel y cupo",
+                    (mode, label) -> mode ? "Guardar el grupo como borrador" : "Publicar el grupo",
+                    mode -> Map.of("draft", mode));
+        }
+        GroupVisibility visibility;
+        try { visibility = GroupVisibility.valueOf((String) f.getOrDefault("visibility", "PUBLICO")); }
+        catch (IllegalArgumentException exception) { throw new BadRequestException("La visibilidad debe ser pública o protegida."); }
+        if (visibility == GroupVisibility.ARCHIVADO) throw new BadRequestException("No se puede crear un grupo archivado.");
+        var request = new CreateStudyGroupRequest(name, text(f, "description"), text(f, "expectedLevel"),
+                (Integer) f.get("maxCapacity"), text(f, "sessionSchedule"), visibility, draftMode);
+        validate(request);
+        if (!draftMode) {
+            required(f, "expectedLevel", "Indica el nivel esperado para publicar el grupo.");
+            if (request.maxCapacity() == null) throw new BadRequestException("Indica el cupo para publicar el grupo.");
+        }
+        return ready(draft, new Create(request), (draftMode ? "Guardar como borrador" : "Publicar") + " el grupo «" + name
+                + "». Ingreso: " + (visibility == GroupVisibility.PUBLICO ? "directo" : "con aprobación del coach")
+                + ". Nivel: " + shown(request.expectedLevel()) + ". Cupo: " + shown(request.maxCapacity())
+                + ". Horario: " + shown(request.sessionSchedule()) + ". Descripción: " + shown(request.description()) + ".");
+    }
+
+    private Entry resolveOfficial(Entry draft) {
+        Map<String, Object> f = draft.fields();
+        var teams = groups.findMyTeams();
+        if (teams.isEmpty()) throw new BadRequestException("Todavía no tienes equipos a tu cargo.");
+        String teamName = text(f, "teamName");
+        var own = isBlank(teamName) ? List.<MyTeamResponse>of()
+                : teams.stream().filter(g -> matches(teamName, g.name(), g.groupId())).toList();
+        if (own.size() != 1) {
+            throw selection(isBlank(teamName) ? "¿De qué equipo es el resultado?"
+                            : "No pude identificar un único equipo con ese nombre. Elige uno de la lista.",
+                    "Elige el equipo", own.isEmpty() ? teams : own, MyTeamResponse::name, ActionService::details,
+                    (g, label) -> "El resultado es del equipo «" + label + "»",
+                    g -> Map.of("teamName", reference(g.name(), g.groupId())));
+        }
+        var team = own.getFirst();
+        var available = competitions.listByTeam(team.groupId()).items();
+        if (available.isEmpty()) {
+            throw new BadRequestException("El equipo «" + team.name() + "» todavía no tiene competencias.");
+        }
+        String competitionName = text(f, "competitionName");
+        var candidates = isBlank(competitionName) ? List.<CompetitionListItem>of()
+                : available.stream().filter(c -> matches(competitionName, c.eventName(), c.id())).toList();
+        if (candidates.size() != 1) {
+            throw selection(isBlank(competitionName) ? "¿De qué competencia es el resultado?"
+                            : "No pude identificar una única competencia con ese nombre. Elige una de la lista.",
+                    "Elige la competencia", candidates.isEmpty() ? available : candidates,
+                    CompetitionListItem::eventName, ActionService::details,
+                    (c, label) -> "La competencia es «" + label + "»",
+                    c -> Map.of("competitionName", reference(c.eventName(), c.id())));
+        }
+        var competition = candidates.getFirst();
+        boolean finished = competition.status() == CompetitionStatus.FINALIZADA;
+        if (!(f.get("confirm") instanceof Boolean confirmed)) {
+            throw selection(finished ? "¿Guardo el resultado como pendiente o lo confirmo oficialmente?"
+                            : "La competencia aún no finaliza, así que el resultado solo puede quedar pendiente.",
+                    "¿Cómo guardo el resultado?", finished ? List.of(false, true) : List.of(false),
+                    mode -> mode ? "Confirmado" : "Pendiente",
+                    mode -> mode ? "Resultado oficial; requiere posición y problemas resueltos"
+                            : "Se guarda sin publicarlo como oficial",
+                    (mode, label) -> mode ? "Confirmar oficialmente el resultado" : "Guardar el resultado como pendiente",
+                    mode -> Map.of("confirm", mode));
+        }
+        Integer position = (Integer) f.get("finalPosition");
+        Integer solved = (Integer) f.get("solvedProblems");
+        if (position != null && position <= 0) throw new BadRequestException("La posición debe ser mayor que cero.");
+        if (solved != null && solved < 0) throw new BadRequestException("Los problemas resueltos no pueden ser negativos.");
+        if (confirmed && (position == null || solved == null)) {
+            throw new BadRequestException("Para confirmar oficialmente, indica la posición y los problemas resueltos.");
+        }
+        if (confirmed && !finished) {
+            throw new BadRequestException("Solo se puede confirmar un resultado cuando la competencia ha finalizado.");
+        }
+        try {
+            results.get(competition.id());
+            throw new ConflictException("La competencia ya tiene un resultado; desde aquí solo se puede registrar uno nuevo.");
+        } catch (NotFoundException absent) {
+            // La competencia ya fue validada por el listado autorizado.
+        }
+        var request = new OfficialResultRequest(position, solved, confirmed);
+        return ready(draft, new Official(competition.id(), request), "Registrar el resultado "
+                + (confirmed ? "confirmado" : "pendiente") + " de «" + competition.eventName() + "»"
+                + parenthesis(date(competition.startsAt())) + " para el equipo «" + team.name()
+                + "». Posición: " + shown(position) + ". Problemas resueltos: " + shown(solved) + ".");
+    }
+
+    /** Builds the options. Repeated names get a visible number so every label, and so every message, is unique. */
+    private static <T> SelectionRequiredException selection(String message, String prompt, List<T> items,
+            Function<T, String> name, Function<T, String> detail, BiFunction<T, String, String> chatMessage,
+            Function<T, Map<String, Object>> changes) {
+        var offered = items.stream().limit(MAX_OPTIONS).toList();
+        Map<String, Long> repeated = offered.stream()
+                .collect(Collectors.groupingBy(item -> fold(name.apply(item)), Collectors.counting()));
+        Map<String, Integer> numbers = new HashMap<>();
+        Set<String> used = new HashSet<>();
+        List<ChoicesInfo.Option> options = new ArrayList<>();
+        Map<String, Map<String, Object>> data = new LinkedHashMap<>();
+        for (T item : offered) {
+            String base = name.apply(item);
+            String key = fold(base);
+            String label = repeated.get(key) > 1 ? base + " (" + numbers.merge(key, 1, Integer::sum) + ")" : base;
+            while (!used.add(fold(label))) label = base + " (" + numbers.merge(key, 1, Integer::sum) + ")";
+            String sent = chatMessage.apply(item, label);
+            options.add(new ChoicesInfo.Option(label, detail.apply(item), sent));
+            data.put(sent, changes.apply(item));
+        }
+        String more = items.size() > MAX_OPTIONS
+                ? " Muestro " + MAX_OPTIONS + " opciones; si falta la tuya, escribe su nombre exacto." : "";
+        return new SelectionRequiredException(message + more, new ChoicesInfo(prompt, options), data);
+    }
+
+    private static String details(StudyGroupResponse group) {
+        return joined(level(group.expectedLevel()), schedule(group.sessionSchedule()),
+                group.visibility() == GroupVisibility.PUBLICO ? "Ingreso directo" : "Requiere aprobación",
+                group.maxCapacity() == null ? null : group.activeMembers() + "/" + group.maxCapacity() + " miembros");
+    }
+
+    private static String details(MyTeamResponse team) {
+        String status = team.status() == null ? null : switch (team.status()) {
+            case BORRADOR -> "Borrador";
+            case ACTIVO -> "Activo";
+            case ARCHIVADO -> "Archivado";
+        };
+        return joined(level(team.expectedLevel()), schedule(team.sessionSchedule()), status,
+                team.activeMembers() == null || team.maxCapacity() == null ? null
+                        : team.activeMembers() + "/" + team.maxCapacity() + " miembros");
+    }
+
+    private static String details(CompetitionListItem competition) {
+        String status = competition.status() == null ? null : switch (competition.status()) {
+            case PROGRAMADA -> "Programada";
+            case EN_CURSO -> "En curso";
+            case FINALIZADA -> "Finalizada";
+        };
+        return joined(status, date(competition.startsAt()));
+    }
+
+    private static String level(String level) { return isBlank(level) ? null : "Nivel: " + level; }
+    private static String schedule(String schedule) { return isBlank(schedule) ? null : "Horario: " + schedule; }
+    private static String date(OffsetDateTime date) { return date == null ? null : DATE.format(date.atZoneSameInstant(ZONE)); }
+    private static String parenthesis(String text) { return text == null ? "" : " (" + text + ")"; }
+    private static String joined(String... parts) {
+        String text = Arrays.stream(parts).filter(Objects::nonNull).collect(Collectors.joining(" · "));
+        return text.isEmpty() ? null : text;
     }
 
     private void validateProposal(Entry entry) {
         // Una consulta de ausencia no debe marcar para rollback la transacción de escritura.
-        Entry checked = resolve(entry);
+        Entry checked;
+        try {
+            checked = resolve(entry);
+        } catch (SelectionRequiredException noLongerUnique) {
+            throw new BadRequestException(CHANGED);
+        }
         if (!entry.operation().equals(checked.operation()) || !entry.summary().equals(checked.summary())) {
-            throw new ConflictException("Los datos de la propuesta cambiaron; prepara una nueva confirmación");
+            throw new ConflictException(CHANGED);
         }
     }
 
@@ -185,16 +343,21 @@ public class ActionService {
         return switch (entry.operation()) {
             case Join join -> {
                 var membership = memberships.requestJoin(join.groupId(), null);
-                yield "Operación completada para el grupo #" + join.groupId() + ". Estado de membresía: " + membership.getStatus() + ".";
+                yield membership.getStatus() == MembershipStatus.ACTIVO
+                        ? "¡Listo! Ya eres integrante del grupo."
+                        : "¡Listo! Enviamos tu solicitud; el coach del grupo debe aprobarla.";
             }
             case Create create -> {
                 validate(create.request());
-                var group = groups.createGroup(create.request());
-                yield "Grupo «" + group.getName() + "» creado (#" + group.getId() + "). Estado: " + group.getStatus() + ".";
+                groups.createGroup(create.request());
+                yield "¡Listo! " + (create.request().draft() ? "Guardé el borrador del grupo «" : "Publiqué el grupo «")
+                        + create.request().name() + "».";
             }
             case Official official -> {
                 var result = results.create(official.competitionId(), official.request());
-                yield "Resultado registrado para la competencia #" + official.competitionId() + ". Estado: " + result.status() + ".";
+                yield result.status() == OfficialResultStatus.CONFIRMADO
+                        ? "¡Listo! El resultado quedó confirmado oficialmente."
+                        : "¡Listo! El resultado quedó guardado como pendiente.";
             }
         };
     }
@@ -228,20 +391,22 @@ public class ActionService {
 
     private static String required(Map<String, Object> fields, String key, String message) {
         String value = text(fields, key);
-        if (value == null || value.isBlank() || value.equals("?")) throw new BadRequestException(message);
+        if (isBlank(value)) throw new BadRequestException(message);
         return value;
     }
+    private static boolean isBlank(String value) { return value == null || value.isBlank() || value.equals("?"); }
     private static String text(Map<String, Object> fields, String key) { return (String) fields.get(key); }
     private static String shown(Object value) { return value == null ? "no indicado" : value.toString(); }
-    private static String label(String name, Integer id) { return name + " (#" + id + ")"; }
+    /** Internal form that identifies one record among repeated names. It is never shown to the person. */
+    private static String reference(String name, Integer id) { return name + " (#" + id + ")"; }
     private static boolean matches(String wanted, String name, Integer id) {
-        return fold(wanted).equals(fold(name)) || fold(wanted).equals(fold(label(name, id)));
+        return fold(wanted).equals(fold(name)) || fold(wanted).equals(fold(reference(name, id)));
     }
     private static String fold(String value) {
         return Normalizer.normalize(value.strip(), Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT);
     }
     private static AgentResponse response(Entry entry, State state, String message) {
         ActionInfo info = new ActionInfo(entry.id(), entry.type().name(), entry.summary(), OffsetDateTime.ofInstant(entry.expiresAt(), ZoneOffset.UTC), state.name());
-        return new AgentResponse(entry.conversationId(), "actions", message, null, null, null, info, null, null);
+        return new AgentResponse(entry.conversationId(), "actions", message, null, null, null, info, null, null, null);
     }
 }

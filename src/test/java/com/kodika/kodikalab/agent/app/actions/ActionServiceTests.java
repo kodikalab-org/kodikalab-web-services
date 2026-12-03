@@ -110,10 +110,10 @@ class ActionServiceTests {
         var group = new StudyGroupResponse(7,"Equipo A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PROTEGIDO,2);
         when(search.search(any())).thenReturn(List.of(new TeamSearchService.Match(group,List.of())));
         Entry entry = service.prepare(conversation,Type.JOIN_GROUP,Map.of("groupName","Equipo A"));
-        assertThat(entry.summary()).contains("PENDIENTE");verify(memberships,never()).requestJoin(any(),any());
+        assertThat(entry.summary()).contains("debe aprobar");verify(memberships,never()).requestJoin(any(),any());
         var membership = new GroupMembership(); membership.setStatus(MembershipStatus.PENDIENTE);
         when(memberships.requestJoin(7,null)).thenReturn(membership);
-        assertThat(service.confirm(decision(entry)).message()).contains("PENDIENTE");
+        assertThat(service.confirm(decision(entry)).message()).contains("solicitud");
         verify(memberships).requestJoin(7,null);
     }
 
@@ -123,7 +123,8 @@ class ActionServiceTests {
         var two = new StudyGroupResponse(8,"A",null,null,5,null,GroupStatus.ACTIVO,GroupVisibility.PUBLICO,2);
         when(search.search(any())).thenReturn(List.of(new TeamSearchService.Match(one,List.of()),new TeamSearchService.Match(two,List.of())));
         assertThatThrownBy(() -> service.prepare(conversation,Type.JOIN_GROUP,Map.of("groupName","A")))
-            .isInstanceOf(BadRequestException.class).hasMessageContaining("#7").hasMessageContaining("#8");
+            .isInstanceOfSatisfying(SelectionRequiredException.class, e -> assertThat(e.choices().options())
+                .extracting(o -> o.label()).containsExactly("A (1)", "A (2)"));
         Entry chosen = service.prepare(conversation,Type.JOIN_GROUP,Map.of("groupName","A (#8)"));
         assertThat(chosen.operation()).isEqualTo(new Join(8));
         verify(memberships,never()).requestJoin(any(),any());
@@ -153,7 +154,7 @@ class ActionServiceTests {
         Entry entry = service.prepare(conversation,Type.OFFICIAL_RESULT,Map.of("teamName","Equipo","competitionName","Final","finalPosition",2,"solvedProblems",0,"confirm",true));
         verify(results,never()).create(any(),any());
         when(results.create(any(),any())).thenReturn(new OfficialResultResponse(1,9,7,"Final",null,2,0,OfficialResultStatus.CONFIRMADO,null,null));
-        assertThat(service.confirm(decision(entry)).message()).contains("CONFIRMADO");
+        assertThat(service.confirm(decision(entry)).message()).contains("confirmado oficialmente");
         verify(results).create(9,new OfficialResultRequest(2,0,true));
     }
 }

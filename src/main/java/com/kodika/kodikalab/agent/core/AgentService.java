@@ -6,6 +6,8 @@ import com.kodika.kodikalab.agent.app.context.PendingActionStore;
 import com.kodika.kodikalab.agent.app.dto.AgentResponse;
 import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
+import com.kodika.kodikalab.agent.app.tools.ActionsTools;
+import com.kodika.kodikalab.agent.app.tools.ToolOutcome;
 import com.kodika.kodikalab.agent.core.conversation.ChatRequest;
 import com.kodika.kodikalab.agent.history.ConversationHistoryService;
 import com.kodika.kodikalab.agent.core.routing.RoutingWorkflow;
@@ -55,6 +57,8 @@ import org.springframework.stereotype.Service;
 public class AgentService {
     private static final Logger log = LoggerFactory.getLogger(AgentService.class);
     private static final String NONE = "none";
+    private static final String NOT_UNDERSTOOD = "No entendí bien los datos de la acción. Escríbelos de nuevo; "
+            + "no se hizo ningún cambio.";
     /** Agent without tools that converses about whatever no other agent can take. */
     public static final String CONVERSATION_AGENT = "general";
     /** Agent without tools whose single structured answer Java turns into an allowed destination. */
@@ -197,6 +201,10 @@ public class AgentService {
             data.setAction(com.kodika.kodikalab.agent.app.actions.ActionService.info(actionDraft.get()));
             return data.toResponse(conversationId, "actions", "Usa los botones Confirmar o Cancelar de la propuesta. El texto y la voz no ejecutan operaciones.");
         }
+        if (actionDraft.isPresent()) {
+            var selected = select(allowed, request.message(), conversationId, data);
+            if (selected.isPresent()) return data.toResponse(conversationId, "actions", reply(selected.get()));
+        }
         AgentDefinition agent = fromProvider(() -> (actionDraft.isPresent()
                 ? routing.route(model, request.message(), allowed, turns, searchActive, true) : searchActive
                 ? routing.route(model, request.message(), allowed, turns, true, false)
@@ -301,7 +309,7 @@ public class AgentService {
         var calls = interpretation == null || interpretation.getResult() == null ? List.<org.springframework.ai.chat.messages.AssistantMessage.ToolCall>of()
                 : interpretation.getResult().getOutput().getToolCalls();
         if (calls.size() != 1) {
-            return data.toResponse(conversationId, "actions", "Solicita una sola acción e indica qué deseas preparar. No se ejecutó ninguna operación.");
+            return data.toResponse(conversationId, "actions", "Pídeme una sola acción a la vez y dime qué quieres preparar. No se hizo ningún cambio.");
         }
         var call = calls.getFirst();
         var callback = java.util.Arrays.stream(callbacks)
@@ -310,30 +318,49 @@ public class AgentService {
         String invalid = invalidActionArguments(callback, call.arguments());
         if (invalid != null) return data.toResponse(conversationId, "actions", invalid);
         String result = callback.call(call.arguments(), new org.springframework.ai.chat.model.ToolContext(toolContext));
-        var outcome = ACTION_JSON.readValue(result, com.kodika.kodikalab.agent.app.tools.ToolOutcome.class);
-        return data.toResponse(conversationId, "actions", outcome.message()
-                + (outcome.details().isEmpty() ? "" : ": " + String.join("; ", outcome.details())));
+        var outcome = ACTION_JSON.readValue(result, ToolOutcome.class);
+        return data.toResponse(conversationId, "actions", reply(outcome));
+    }
+
+    private static java.util.Optional<ToolOutcome> select(List<AgentDefinition> allowed, String message,
+                                                          String conversationId, ResponseData data) {
+        return allowed.stream().filter(candidate -> candidate.name().equals("actions"))
+                .flatMap(candidate -> candidate.tools().stream())
+                .filter(ActionsTools.class::isInstance).map(ActionsTools.class::cast).findFirst()
+                .flatMap(tools -> tools.select(conversationId.toLowerCase(java.util.Locale.ROOT), message, data));
+    }
+
+    private static String reply(ToolOutcome outcome) {
+        return outcome.message() + (outcome.details().isEmpty() ? "" : ": " + String.join("; ", outcome.details()));
+    }
+
+    private static String field(String key) {
+        return switch (key) {
+            case "maxCapacity" -> "el cupo";
+            case "finalPosition" -> "la posición";
+            default -> "los problemas resueltos";
+        };
     }
 
     private static String invalidActionArguments(org.springframework.ai.tool.ToolCallback callback, String json) {
         var arguments = ACTION_JSON.readTree(json);
-        if (arguments == null || !arguments.isObject()) return "La propuesta debe contener argumentos válidos; no se ejecutó ninguna acción.";
+        if (arguments == null || !arguments.isObject()) return NOT_UNDERSTOOD;
         var properties = ACTION_JSON.readTree(callback.getToolDefinition().inputSchema()).get("properties");
         for (var field : arguments.properties()) {
             String key = field.getKey();
             var value = field.getValue();
-            if (!properties.has(key)) return "La propuesta contiene un parámetro no permitido; no se ejecutó ninguna acción.";
+            if (!properties.has(key)) return NOT_UNDERSTOOD;
             if (value.isNull()) continue;
             if (java.util.Set.of("maxCapacity", "finalPosition", "solvedProblems").contains(key)) {
-                if (!value.isIntegralNumber() || !value.canConvertToInt()) return "Corrige " + key + ": debe ser un entero válido, sin redondeos.";
+                if (!value.isIntegralNumber() || !value.canConvertToInt()) return "Revisa " + field(key) + ": debe ser un número entero.";
             } else if (key.equals("newAction")) {
-                if (!value.isBoolean()) return "El indicador de acción nueva debe ser booleano.";
-            } else if (!value.isString()) return "Corrige " + key + ": debe ser texto.";
+                if (!value.isBoolean()) return NOT_UNDERSTOOD;
+            } else if (!value.isString()) return NOT_UNDERSTOOD;
             if (key.equals("creationMode") && !java.util.Set.of("BORRADOR", "PUBLICADO").contains(value.stringValue())) {
-                return "Indica BORRADOR o PUBLICADO para crear el grupo.";
+                return "Dime si quieres guardar el grupo como borrador o publicarlo.";
             }
             if (key.equals("resultMode") && !java.util.Set.of("PENDIENTE", "CONFIRMADO").contains(value.stringValue())) {
-                return "Indica PENDIENTE o CONFIRMADO para el resultado oficial.";
+                return "Dime si el resultado queda pendiente o confirmado oficialmente.";
             }
         }
         return null;

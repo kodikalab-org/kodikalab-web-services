@@ -47,6 +47,8 @@ public class SecurityConfig {
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
         RequestMatcher publicEndpoints = new OrRequestMatcher(
                 paths.matcher(HttpMethod.OPTIONS, "/**"),
+                paths.matcher(HttpMethod.GET, "/health"),
+                paths.matcher(HttpMethod.HEAD, "/health"),
                 paths.matcher(HttpMethod.POST, "/auth/register"),
                 paths.matcher(HttpMethod.POST, "/auth/login"),
                 paths.matcher(HttpMethod.POST, "/auth/recovery"),

@@ -73,6 +73,7 @@ datos**.
 
 | Campo | Tipo | Contenido |
 |---|---|---|
+| `choices` | objeto | `prompt` y `options` (máximo 10) con `label`, `detail` (texto o `null`) y `message`. Solo cuando el agente `actions` necesita que la persona elija (ver «Selecciones») |
 | `agent` | texto | `teams`, `insights`, `practice`, `navigation`, `actions`, `info` o `general` (conversación) |
 | `teams` | lista | `groupId`, `name`, `expectedLevel`, `sessionSchedule`, `maxCapacity`, `activeMembers` y `full` (mismo cálculo que `GET /teams`; la búsqueda solo ofrece grupos con cupo), `differences` (vacía = coincidencia exacta) |
 | `problems` | lista | `problemId`, `title`, `url`, `topic`, `difficulty`, `reason`, `source` (`CATALOG` o `CODEFORCES`) y `stage` (`WARMUP`, `LEVEL` o `CHALLENGE`; **se omite** fuera de un plan de concurso) |
@@ -85,6 +86,44 @@ El `message` de `general` puede usar un Markdown mínimo: párrafos, listas, `**
 código. No envía HTML, pero el frontend igual debe tratarlo como texto no confiable.
 
 El frontend **no calcula cifras**: dibuja lo que recibe.
+
+### Selecciones (`choices`, agente `actions`)
+
+```json
+{
+  "conversationId": "7f2c1d9e-5b0a-4c3f-9a51-2f6f0d1b8e44",
+  "agent": "actions",
+  "message": "Hay varios grupos con ese nombre. Elige a cuál quieres unirte.",
+  "choices": {
+    "prompt": "Elige un grupo",
+    "options": [
+      { "label": "GPC UPC SENIOR (1)",
+        "detail": "Nivel: Avanzado · Horario: Lunes 18:00 · Ingreso directo · 3/10 miembros",
+        "message": "Quiero unirme al grupo «GPC UPC SENIOR (1)»" }
+    ]
+  }
+}
+```
+
+| Selección | Cuándo | Opciones y `detail` |
+|---|---|---|
+| Grupo | Sin nombre, sin coincidencia (todos los elegibles) o varias coincidencias (solo esas) | Nivel, horario, «Ingreso directo» o «Requiere aprobación», miembros «n/max» |
+| Borrador o publicación | Al crear un grupo sin indicar el modo | «Borrador», «Publicar» |
+| Equipo del resultado | Equipo ausente o no único (coach) | Nivel, horario, estado, miembros |
+| Competencia | Competencia ausente o no única | Estado y fecha de inicio (`dd/MM/yyyy HH:mm`, hora de Lima) |
+| Pendiente o confirmado | Modo del resultado sin indicar; si la competencia no ha finalizado, solo «Pendiente» | Efecto de cada modo |
+
+- Al pulsar una opción, la interfaz envía su `message` tal cual como `message` de `POST /agent/chat`, con el mismo
+  `conversationId`. Java reconoce el texto exacto (se ignoran los espacios de los extremos) y aplica la elección sin
+  consultar al modelo; el resultado es la siguiente selección, un dato que falta o la propuesta en `action`.
+- Las opciones valen para el borrador vigente de esa persona y conversación (cinco minutos). Vencido o sustituido, el
+  texto se procesa como un mensaje normal.
+- Los nombres repetidos se numeran («(1)», «(2)»). Si hay más de 10, `message` indica escribir el nombre exacto.
+- Elegir nunca escribe: la propuesta se ejecuta solo con `POST /agent/confirm`.
+- Con la propuesta lista, `message` es «Revisa la propuesta y pulsa Confirmar o Cancelar.». `action.summary`, y los
+  mensajes de confirmación y cancelación, son texto en español para la persona. `action.type`, `action.status` y
+  `action.expiresAt` son datos: la interfaz los traduce y formatea.
+- `choices` se guarda con la respuesta en el historial.
 
 ### Errores
 
