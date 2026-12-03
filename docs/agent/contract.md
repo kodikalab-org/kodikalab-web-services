@@ -17,7 +17,7 @@ Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /
 | Método y ruta | Para qué | Responsable |
 |---|---|---|
 | `POST /agent/chat` | Enviar un mensaje de texto | Matías (F2.1) |
-| `POST /agent/voice` | Enviar audio | Matías (F6.2) |
+| `POST /agent/transcribe` | Transcribir un audio a texto; el texto se envía después por `/agent/chat` (ver §4) | Voz |
 | `GET /agent/conversations?page=0&size=20` | Listar mis conversaciones, la más reciente primero (ver §3.1) | Historial |
 | `GET /agent/conversations/{id}` | Ver los mensajes de una conversación | Historial |
 | `PATCH /agent/conversations/{id}` | Cambiar el título `{ "title": "…" }` | Historial |
@@ -264,22 +264,41 @@ nombre queda fuera de alcance.
 llamadas a tools por mensaje; 30 s por llamada al proveedor, que reintenta un `429` esperando lo que indique el
 proveedor; un error inesperado de una tool no se envía al modelo.
 
-## 4. `POST /agent/voice`
+## 4. `POST /agent/transcribe` (voz en dos pasos)
 
-`multipart/form-data`: `audio` (obligatorio, máximo 5 MB), `conversationId` y `teamId` (opcionales).
+Hablarle al asistente son dos llamadas: primero se transcribe el audio y después el texto entra por el chat como
+cualquier otro mensaje. No existe un endpoint de una sola llamada.
+
+1. `POST /agent/transcribe` con el audio. Devuelve solo el texto; no consulta al agente, no ejecuta nada y no guarda
+   ni el audio ni la transcripción.
+2. `POST /agent/chat` con ese texto (`message`). Ahí se guarda el historial y se aplican todas las reglas del chat.
+
+`multipart/form-data`: `audio` (obligatorio). Formatos: webm, ogg, mp4/m4a, mp3, wav y flac. Se valida el tipo declarado
+(por ejemplo `audio/webm;codecs=opus` o `audio/mp4` de Safari) y los primeros bytes del archivo. Máximo 5 MB
+(`kodikalab.agent.voice.max-bytes`). Cuenta activa; cualquier rol.
 
 ```json
-{
-  "transcript": "¿En qué temas está más débil mi equipo?",
-  "response": { "conversationId": "…", "agent": "insights", "message": "…" },
-  "audio": null
-}
+{ "transcript": "¿En qué temas está más débil mi equipo?", "language": "es", "durationMs": null }
 ```
 
-- `audio` es base64 solo si el backend tiene texto a voz. En modo gratuito es `null` y el navegador lee
-  `response.message`.
-- Con una acción pendiente, el audio **no llega al agente**: la voz nunca confirma.
-- Audio vacío o ininteligible: `400`.
+- `language` es siempre `es`. `durationMs` es `null` si el proveedor no informa la duración.
+- La voz nunca confirma: el texto transcrito pasa por `/agent/chat`, donde ninguna confirmación textual ejecuta una
+  acción pendiente (§5). El audio nunca llega al agente.
+- Cuenta cada llamada dentro del límite por usuario del chat y respeta el tope global de solicitudes simultáneas.
+  Tiempo máximo de la llamada al proveedor: 20 s (`kodikalab.agent.voice.timeout`).
+
+| Código | Cuándo | `message` |
+|---|---|---|
+| `200` | Transcripción correcta | — |
+| `400` | Falta `audio`, está vacío, su tipo no es compatible o los bytes no son un audio | detalle en `errors.audio` |
+| `400` | Sin voz o ininteligible (texto vacío) | `No se entendió el audio. Intenta de nuevo hablando más cerca del micrófono.` |
+| `401` / `403` | Sin sesión / cuenta inactiva | mensaje común de la API |
+| `413` | Más de 5 MB | `El audio es demasiado grande. Graba un mensaje más corto.` (también en `errors.audio`) |
+| `429` | Límite por usuario | `Alcanzaste el límite de mensajes. Espera un minuto` |
+| `503` | Sin proveedor de transcripción, error del proveedor o más de 20 s | `La transcripción por voz no está disponible en este momento.` |
+| `503` | Tope global de solicitudes simultáneas | `El asistente está atendiendo muchas consultas. Intenta de nuevo en unos segundos` |
+
+Todos los errores usan el cuerpo común `{ "message": "…", "errors": { … } }`.
 
 ## 5. Confirmar o rechazar una acción
 
