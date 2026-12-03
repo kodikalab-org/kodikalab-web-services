@@ -1,19 +1,19 @@
 # Concursos y resultados oficiales
 
 ## ¿Dónde veo los concursos de mi grupo?
-Entra a «Concursos» en el menú superior. Como practicante eliges el grupo y ves sus concursos con su estado, duración, problemas y tu progreso, y un botón «Entrar» para abrir cada uno. Si no perteneces a ningún grupo activo, la pantalla te invita a unirte a uno.
+Entra a «Concursos» en el menú superior. Como practicante ves los concursos de tus grupos con su inicio, duración, estado, cantidad de problemas y tu progreso, y el enlace «Entrar» para abrir cada uno; si estás en varios grupos puedes filtrarlos con «Grupo». Como coach eliges un grupo para ver y gestionar sus concursos.
 
 ## ¿Qué es un concurso privado y cómo entro?
-Un concurso privado se marca como «Privado» y se entra con una clave de acceso que te da el coach. Hasta que la ingreses no ves sus problemas ni el marcador. Con la clave correcta quedas registrado y no tienes que escribirla otra vez.
+Un concurso privado se marca como «Privado» y se entra con una clave de acceso que te da el coach. Hasta que la ingreses no ves sus problemas ni el marcador. Escribe la clave y pulsa «Entrar al concurso»; con la clave correcta quedas registrado y no tienes que escribirla otra vez.
 
 ## ¿Qué veo dentro de un concurso?
-La lista de problemas con letra, dificultad, temas, tus intentos y tu estado; tu progreso (resueltos y pendientes de verificación); y la clasificación del concurso. Desde cada problema puedes abrirlo en Codeforces para enviar tu solución y luego registrarla en KodikaLab.
+Como practicante tienes las pestañas «Problemas» (letra, dificultad, temas, tu estado, intentos y acciones), «Clasificación», «Grupo» (con «Ver ranking del grupo») y «Mi progreso». Envías tu solución en Codeforces. Para un problema de Codeforces, ábrelo y usa «Verificar en Codeforces» para traer el resultado.
 
 ## ¿Cómo funciona la clasificación y qué es el congelamiento?
-La clasificación ordena a los participantes según la regla de penalización del concurso: ICPC (20 minutos por intento fallido) o IOI (por puntos). Hacia el final del concurso el marcador se congela: los practicantes dejan de ver los resultados de los demás desde la hora que indica el aviso «Marcador congelado desde…», mientras que el coach lo sigue viendo en vivo y cada practicante ve siempre su propia fila.
+La clasificación ordena a los participantes según la regla de penalización del concurso: ICPC (20 minutos por intento fallido) o IOI (por puntos). En los últimos minutos el marcador se congela: los participantes dejan de ver los resultados de los demás, y la pantalla muestra el aviso «Marcador congelado desde…». El marcador final se publica al terminar el concurso.
 
 ## ¿Cómo creo un concurso? (coach)
-En «Concursos» crea uno nuevo con el grupo, el nombre, una descripción opcional, la fecha y hora de inicio y la duración en minutos (el fin se calcula desde el inicio). Eliges la regla de penalización (ICPC o IOI) y el tipo de acceso: «Público para el grupo» o «Privado con clave» (la clave admite como máximo 72 bytes). También defines cuántos minutos antes del final se congela el marcador; si lo dejas vacío son 60 minutos, o la duración si es menor. Después puedes asignarle problemas.
+En «Concursos» pulsa «Crear concurso». Indicas el grupo (debe estar publicado y activo), el nombre, una descripción opcional, el tipo de acceso («Público para el grupo» o «Privado con clave»; la clave admite como máximo 72 bytes), la regla de penalización (ICPC o IOI), la fecha y hora de inicio, la duración en minutos y, si quieres, los minutos de congelamiento del marcador (vacío son 60, o la duración si es menor). Puedes agregar problemas ahí mismo o después. Se crea como «Programada»: desde la lista de concursos lo pones en marcha con «Iniciar» y lo cierras con «Finalizar».
 
 ## ¿Cómo registro el resultado oficial de una competencia? (coach)
-Entra a «Resultados oficiales» desde el menú de tu usuario. Indicas el grupo, el nombre oficial de la competencia, la fecha de participación, el puesto obtenido, el total de equipos, los problemas resueltos (con el formato «7 de 12») y un enlace de respaldo al acta o clasificación. Puedes guardarlo como pendiente o publicarlo; para publicar el resultado el enlace de respaldo es obligatorio.
+En «Concursos» pulsa «Resultados oficiales», o «Resultado oficial» en la fila de un concurso. Elige el grupo y pulsa «Consultar grupo»; luego elige la competencia y pulsa «Consultar resultado». Completa «Posición final» y «Problemas resueltos». Con «Guardar pendiente» puedes dejar campos vacíos; «Confirmar resultado» exige ambos datos y que la competencia esté finalizada. Un resultado confirmado aparece en «Historial confirmado» y ya no se puede editar.
