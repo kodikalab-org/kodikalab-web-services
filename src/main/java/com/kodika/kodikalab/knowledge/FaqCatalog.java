@@ -83,9 +83,12 @@ public class FaqCatalog {
         for (FaqFile file : files()) {
             for (FaqEntry entry : file.entries()) {
                 Set<String> have = words(entry.question() + " " + entry.answer());
+                Set<String> inQuestion = words(entry.question());
                 long hits = wanted.stream().filter(have::contains).count();
-                double score = (double) hits / wanted.size();
-                if (hits >= 2 && score >= 0.5 || wanted.size() == 1 && hits == 1) {
+                long questionHits = wanted.stream().filter(inQuestion::contains).count();
+                // Las palabras de la pregunta pesan el doble que las de la respuesta.
+                double score = (double) (hits + questionHits) / (2 * wanted.size());
+                if (hits >= 2 && (double) hits / wanted.size() >= 0.5 || wanted.size() == 1 && hits == 1) {
                     results.add(new FaqResult(entry.question(), entry.answer(), file.name(), score));
                 }
             }
