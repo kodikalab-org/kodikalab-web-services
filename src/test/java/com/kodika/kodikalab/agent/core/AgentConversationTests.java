@@ -104,7 +104,7 @@ class AgentConversationTests {
 
     @Test
     void howToUseThePlatformIsAnsweredByTheInfoAgentFromItsFaqToolAndNotFromAStaticGuide() {
-        modelAnswers("{\"agent\":\"info\"}", "Según «¿Cómo me uno a un grupo?», pulsa Unirme.");
+        modelAnswers("{\"agent\":\"info\"}", "Pulsa Unirme.\n\nFuente: «¿Cómo me uno a un grupo?»");
 
         var response = chat("¿Cómo me uno a un grupo?");
 
