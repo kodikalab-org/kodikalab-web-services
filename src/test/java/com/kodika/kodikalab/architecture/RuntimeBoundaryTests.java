@@ -103,7 +103,7 @@ class RuntimeBoundaryTests {
                         "/teams/{id}", "/teams/{id}/archive", "/teams/{id}/leave", "/teams/{id}/members",
                         "/problems", "/problems", "/problems/assign", "/problems/assigned",
                         "/problems/codeforces/import", "/problems/codeforces/search",
-                        "/problems/assigned/{competitionProblemId}", "/agent/chat", "/agent/confirm", "/agent/reject",
+                        "/problems/assigned/{competitionProblemId}", "/agent/chat", "/agent/transcribe", "/agent/confirm", "/agent/reject",
                         "/agent/conversations", "/agent/conversations/{id}", "/agent/conversations/{id}",
                         "/agent/conversations/{id}");
     }

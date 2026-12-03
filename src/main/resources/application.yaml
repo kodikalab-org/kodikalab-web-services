@@ -15,6 +15,12 @@ spring:
   application:
     name: kodikalab
 
+  # Dictado por voz: el servidor rechaza por encima de 6 MB y el servicio aplica el límite de 5 MB (kodikalab.agent.voice).
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 6MB
+
   # IA desactivada por defecto: sin un perfil ai-groq o ai-openai no se crea ningún modelo ni se exige una clave.
   ai:
     model:
@@ -82,6 +88,10 @@ kodikalab:
     deadline: ${AGENT_DEADLINE:75s}
     # Mensajes que el asistente atiende a la vez, sumando a todas las personas.
     max-concurrent: ${AGENT_MAX_CONCURRENT:8}
+    # Transcripción de audio (POST /agent/transcribe): tamaño máximo del audio y tiempo máximo de la llamada.
+    voice:
+      max-bytes: ${AGENT_VOICE_MAX_BYTES:5242880}
+      timeout: ${AGENT_VOICE_TIMEOUT:20s}
     history:
       # Turnos (pregunta y respuesta) de la conversación que se envían al modelo, con tope de caracteres.
       turns: 10
