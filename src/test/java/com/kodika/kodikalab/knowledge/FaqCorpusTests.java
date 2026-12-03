@@ -15,10 +15,10 @@ class FaqCorpusTests {
     private final FaqCatalog catalog = new FaqCatalog();
 
     @Test
-    void hasBetweenThirtyAndFortyQuestionsEachWithItsAnswer() {
+    void hasBetweenThirtyAndFiftyQuestionsEachWithItsAnswer() {
         List<FaqCatalog.FaqEntry> entries = catalog.files().stream().flatMap(file -> file.entries().stream()).toList();
 
-        assertThat(entries).hasSizeBetween(30, 40);
+        assertThat(entries).hasSizeBetween(30, 50);
         assertThat(entries).allSatisfy(entry -> {
             assertThat(entry.question()).startsWith("¿").contains("?");
             assertThat(entry.answer().length()).isBetween(80, 1500);
@@ -48,6 +48,27 @@ class FaqCorpusTests {
         assertThat(catalog.keywordSearch("olvidé mi contraseña", 3).get(0).question())
                 .isEqualTo("¿Qué hago si olvidé mi contraseña?");
         assertThat(catalog.keywordSearch("receta de pastel de chocolate", 3)).isEmpty();
+    }
+
+    @Test
+    void theOverviewRanksFirstForHowToUseThePlatformForBothRoles() {
+        List<FaqResult> results = catalog.keywordSearch("¿Cómo uso KodikaLab?", 3);
+
+        assertThat(results).extracting(FaqResult::question).startsWith(
+                "¿Cómo uso KodikaLab? ¿Qué puedo hacer en KodikaLab? (practicante)",
+                "¿Cómo uso KodikaLab? ¿Qué puedo hacer en KodikaLab? (coach)");
+        assertThat(results.get(0).score()).isGreaterThan(results.get(2).score());
+        assertThat(catalog.keywordSearch("¿Qué puedo hacer en KodikaLab?", 2))
+                .allSatisfy(result -> assertThat(result.source()).isEqualTo("faq/inicio.md"));
+    }
+
+    @Test
+    void doesNotNameMenusOrButtonsThatTheApplicationDoesNotHave() {
+        String all = catalog.files().stream().map(FaqCatalog.FaqFile::content).reduce("", String::concat);
+
+        assertThat(all).doesNotContain("«Asistente» en el menú", "Nueva conversación", "«¿Cómo uso KodikaLab?»",
+                "«Ranking» desde el menú", "«Progreso por tema» desde el menú", "pulsa «Iniciar sesión»",
+                "Guardar prioridad", "últimos 30 días");
     }
 
     @Test

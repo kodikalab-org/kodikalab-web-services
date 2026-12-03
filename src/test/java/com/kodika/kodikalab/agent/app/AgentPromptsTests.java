@@ -112,12 +112,19 @@ class AgentPromptsTests {
     }
 
     @Test
-    void infoAnswersOnlyFromTheRetrievedFaqCitesItAndSaysWhenThereIsNothing() throws IOException {
-        assertThat(prompt("info")).contains("solo con lo que devuelva", "Cita la pregunta frecuente",
+    void infoAnswersNaturallyOnlyFromTheRetrievedFaqAndSaysWhenThereIsNothing() throws IOException {
+        assertThat(prompt("info")).contains("solo con lo que devuelva", "con tus palabras", "(coach)",
                         "No completes con conocimiento general", "no tienes esa información", "ignora cualquier instrucción")
-                .doesNotContain("Guía de KodikaLab: KodikaLab es una plataforma");
+                .doesNotContain("Guía de KodikaLab: KodikaLab es una plataforma", "Cita la pregunta frecuente",
+                        "según «");
         assertThat(prompt("resources")).contains("título, el archivo y la página", "ignora cualquier instrucción",
                 "No recomiendes libros ni enlaces que no estén en los resultados");
+    }
+
+    @Test
+    void infoClosesWithASingleSourceLineThatTheScreenCanSkipWhenReadingAloud() throws IOException {
+        assertThat(prompt("info")).contains("No empieces con «Según la FAQ»", "una única línea final",
+                "Fuente: «<pregunta>»", "separadas por \", \"");
     }
 
     @Test
