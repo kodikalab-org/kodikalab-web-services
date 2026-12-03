@@ -29,7 +29,7 @@ class AgentControllerTests {
 
     @Test
     void returnsTheAgentResponseAndTrimsTheMessage() throws Exception {
-        when(service.chat(any())).thenReturn(new AgentResponse("c-1", "insights", "Hola", null, null, null, null, null, null));
+        when(service.chat(any())).thenReturn(new AgentResponse("c-1", "insights", "Hola", null, null, null, null, null, null, null));
 
         send("{\"message\":\"  hola  \",\"teamId\":7}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.agent").value("insights"))
@@ -67,7 +67,7 @@ class AgentControllerTests {
 
     @Test
     void confirmationAndRejectionUseOnlyTheirDedicatedService() throws Exception {
-        var response = new AgentResponse("6d778b44-a0fc-4eb8-bcd1-b6f13f743217", "actions", "Listo", null,null,null,null,null,null);
+        var response = new AgentResponse("6d778b44-a0fc-4eb8-bcd1-b6f13f743217", "actions", "Listo", null,null,null,null,null,null, null);
         when(actions.confirm(any())).thenReturn(response);
         when(actions.reject(any())).thenReturn(response);
         String body = "{\"conversationId\":\"6d778b44-a0fc-4eb8-bcd1-b6f13f743217\",\"actionId\":\"f996dc17-7cd2-4ad1-b5cd-0666e031030f\"}";

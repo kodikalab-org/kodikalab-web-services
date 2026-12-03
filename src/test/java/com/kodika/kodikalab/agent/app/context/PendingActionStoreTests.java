@@ -72,7 +72,7 @@ class PendingActionStoreTests {
 
     @Test void successfulRetriesReturnTheStoredResponseForFifteenMinutes() {
         Entry entry = ready("c"); Entry claimed = store.claim(1,"c",entry.id());
-        var response = new AgentResponse("c","actions","Guardado",null,null,null,null,null,null);
+        var response = new AgentResponse("c","actions","Guardado",null,null,null,null,null,null,null);
         store.finish(claimed, State.EXECUTED, response);
         assertThat(store.claim(1,"c",entry.id()).result()).isSameAs(response);
         clock.now = clock.now.plusSeconds(900);
