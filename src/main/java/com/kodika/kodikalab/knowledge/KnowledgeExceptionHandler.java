@@ -67,8 +67,8 @@ public class KnowledgeExceptionHandler {
 
     @ExceptionHandler(KnowledgeUnavailableException.class)
     public ResponseEntity<ErrorResponse> unavailable(KnowledgeUnavailableException exception) {
-        return respond(HttpStatus.SERVICE_UNAVAILABLE,
-                "La búsqueda no pudo completarse; puedes intentarlo de nuevo en unos minutos", Map.of(),
+        return respond(HttpStatus.SERVICE_UNAVAILABLE, exception.userMessage() != null ? exception.userMessage()
+                : "La búsqueda no pudo completarse; puedes intentarlo de nuevo en unos minutos", Map.of(),
                 KnowledgeUnavailableException.CODE);
     }
 

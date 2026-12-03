@@ -26,8 +26,11 @@ class KnowledgeDocumentServiceTests {
 
     private final InMemoryKnowledgeRepository repository = new InMemoryKnowledgeRepository();
     private final CurrentUserResolver users = mock(CurrentUserResolver.class);
-    private final KnowledgeDocumentService service = new KnowledgeDocumentService(repository, users,
-            new KnowledgeProperties(64, "fragmento_conocimiento", true, 0.35, 1, 3000));
+    private final KnowledgeDocumentService service = serviceWith(KnowledgeTestData.properties(3000, 300));
+
+    private KnowledgeDocumentService serviceWith(KnowledgeProperties properties) {
+        return new KnowledgeDocumentService(repository, users, properties);
+    }
 
     private static User user(int id, String name, Role role) {
         User user = new User();
@@ -118,6 +121,53 @@ class KnowledgeDocumentServiceTests {
                 .isInstanceOfSatisfying(FieldValidationException.class,
                         e -> assertThat(e.getErrors()).containsEntry("file", "El PDF no contiene texto extraíble"));
         assertThat(repository.chunks).isEmpty();
+    }
+
+    @Test
+    void theSourceIsReducedToTheBaseNameWhateverPathTheClientSends() {
+        for (String name : new String[] {"../../etc/x.pdf", "C:" + (char) 92 + "docs" + (char) 92 + "x.pdf", "a/b/x.pdf"}) {
+            var response = service.upload(pdf(name, TestPdf.of(TEXT + name)), "Guia", List.of("dp"), "INTERMEDIO");
+
+            assertThat(response.source()).isEqualTo("x.pdf");
+        }
+        assertThat(repository.chunks).allSatisfy(chunk -> assertThat(chunk.getMetadata()).containsEntry("source", "x.pdf"));
+    }
+
+    @Test
+    void aVeryLongFileNameIsCapped() {
+        String name = "a".repeat(400) + ".pdf";
+
+        var response = service.upload(pdf(name, TestPdf.of(TEXT)), "Guia", List.of("dp"), "INTERMEDIO");
+
+        assertThat(response.source()).hasSizeLessThanOrEqualTo(KnowledgeDocumentService.MAX_SOURCE);
+    }
+
+    @Test
+    void aPdfWithMorePagesThanAllowedIsRejectedBeforeExtractingAnything() {
+        var limited = serviceWith(KnowledgeTestData.properties(3000, 2));
+
+        assertThatThrownBy(() -> limited.upload(pdf("a.pdf", TestPdf.of(TEXT, TEXT, TEXT)), "Guia", List.of("dp"), "INTERMEDIO"))
+                .isInstanceOfSatisfying(FieldValidationException.class,
+                        e -> assertThat(e.getErrors().get("file")).contains("2 páginas"));
+        assertThat(repository.chunks).isEmpty();
+    }
+
+    @Test
+    void extractionStopsAsSoonAsTheChunkLimitIsExceeded() {
+        var limited = serviceWith(KnowledgeTestData.properties(1, 300));
+
+        assertThatThrownBy(() -> limited.upload(pdf("a.pdf", TestPdf.of(TEXT, TEXT + " otra", TEXT + " mas")), "Guia",
+                List.of("dp"), "INTERMEDIO")).isInstanceOfSatisfying(FieldValidationException.class,
+                e -> assertThat(e.getErrors().get("file")).contains("demasiado extenso"));
+    }
+
+    @Test
+    void anUnavailableStoreDuringAnUploadCarriesTheUploadMessage() {
+        repository.embeddingsDown = true;
+
+        assertThatThrownBy(this::upload).isInstanceOfSatisfying(KnowledgeUnavailableException.class,
+                e -> assertThat(e.userMessage()).isEqualTo(
+                        "No se pudo procesar el documento en este momento. Inténtalo más tarde."));
     }
 
     @Test

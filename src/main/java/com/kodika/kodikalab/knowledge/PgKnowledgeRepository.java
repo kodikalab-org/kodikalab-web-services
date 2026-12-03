@@ -36,7 +36,7 @@ public class PgKnowledgeRepository implements KnowledgeRepository {
     public PgKnowledgeRepository(LazyKnowledgeVectorStore store, JdbcTemplate jdbc, KnowledgeProperties properties) {
         this.store = store;
         this.jdbc = jdbc;
-        this.table = properties.tableName();
+        this.table = properties.schemaName() + "." + properties.tableName();
     }
 
     @Override

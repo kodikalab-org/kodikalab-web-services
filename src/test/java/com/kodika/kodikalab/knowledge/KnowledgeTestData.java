@@ -8,9 +8,14 @@ import org.springframework.ai.document.Document;
 
 /** Fragmentos de prueba. */
 final class KnowledgeTestData {
-    static final KnowledgeProperties PROPERTIES = new KnowledgeProperties(64, "fragmento_conocimiento", true, 0.2, 1, 3000);
+    static final KnowledgeProperties PROPERTIES = properties(3000, 300);
 
     private KnowledgeTestData() {
+    }
+
+    static KnowledgeProperties properties(int maxChunks, int maxPages) {
+        return new KnowledgeProperties(64, "fragmento_conocimiento", "public", true, 0.2, 1, maxChunks, maxPages,
+                new KnowledgeProperties.Faq(true));
     }
 
     static Document resource(String documentId, String title, String text, DifficultyLevel level, String... topics) {

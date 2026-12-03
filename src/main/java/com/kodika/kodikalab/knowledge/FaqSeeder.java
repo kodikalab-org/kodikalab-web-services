@@ -18,14 +18,21 @@ public class FaqSeeder implements ApplicationRunner {
 
     private final FaqIndexer indexer;
     private final ObjectProvider<EmbeddingModel> embeddingModels;
+    private final KnowledgeProperties properties;
 
-    public FaqSeeder(FaqIndexer indexer, ObjectProvider<EmbeddingModel> embeddingModels) {
+    public FaqSeeder(FaqIndexer indexer, ObjectProvider<EmbeddingModel> embeddingModels,
+                     KnowledgeProperties properties) {
+        this.properties = properties;
         this.indexer = indexer;
         this.embeddingModels = embeddingModels;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        if (!properties.faq().indexOnStartup()) {
+            log.info("Indexación de las preguntas frecuentes al arrancar desactivada");
+            return;
+        }
         if (embeddingModels.getIfAvailable() == null) {
             log.info("Sin proveedor de embeddings: las preguntas frecuentes no se indexan en este arranque");
             return;

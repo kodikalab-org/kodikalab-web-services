@@ -16,8 +16,8 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 /** Almacén real (pgvector) con embeddings falsos. Opt-in: requiere {@code KNOWLEDGE_TEST_DB_URL}. */
 @EnabledIfEnvironmentVariable(named = KnowledgeTestDatabase.ENV, matches = ".+")
 class PgKnowledgeRepositoryIntegrationTests {
-    private static final KnowledgeProperties PROPERTIES = new KnowledgeProperties(512, "fragmento_conocimiento", true,
-            0.2, 1, 3000);
+    private static final KnowledgeProperties PROPERTIES = new KnowledgeProperties(512, "fragmento_conocimiento",
+            "public", true, 0.2, 1, 3000, 300, new KnowledgeProperties.Faq(true));
 
     private static PgKnowledgeRepository repository(KnowledgeTestDatabase db, FakeEmbeddingModel model) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();

@@ -113,6 +113,16 @@ class KnowledgeControllerTests {
     }
 
     @Test
+    void anUnavailableUploadSaysTheDocumentCouldNotBeProcessedWhileSearchKeepsItsMessage() throws Exception {
+        when(documents.upload(any(), any(), any(), any())).thenThrow(KnowledgeUnavailableException.forUpload(null));
+
+        mvc.perform(multipart("/knowledge/documents").param("title", "Guía"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("KNOWLEDGE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.message").value("No se pudo procesar el documento en este momento. Inténtalo más tarde."));
+    }
+
+    @Test
     void aForbiddenPersonGetsA403() throws Exception {
         when(problemResources.forProblem(55, 12)).thenThrow(new ForbiddenException("No pertenece a este equipo"));
 

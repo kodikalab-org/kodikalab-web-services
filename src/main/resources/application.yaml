@@ -95,6 +95,14 @@ kodikalab:
     min-similarity: ${KNOWLEDGE_MIN_SIMILARITY:0.35}
     # Niveles de distancia (PRINCIPIANTE, INTERMEDIO, AVANZADO) que admite un recurso que cubre un problema directamente.
     level-window: 1
+    # Esquema de la tabla vectorial (las pruebas con una base compartida usan uno propio).
+    schema-name: public
+    # Un PDF admite como máximo estas páginas y fragmentos: se rechaza antes de pagar embeddings.
+    max-pages: 300
+    max-chunks: 3000
+    faq:
+      # Indexa las preguntas frecuentes al arrancar (las pruebas lo apagan).
+      index-on-startup: true
   agent:
     # Tiempo total de un mensaje (router, tools y reintentos). Debe quedar por debajo del tiempo máximo del frontend (90 s).
     deadline: ${AGENT_DEADLINE:75s}

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
@@ -38,6 +39,7 @@ public class KnowledgeDocumentService {
     private static final Logger log = LoggerFactory.getLogger(KnowledgeDocumentService.class);
     static final long MAX_BYTES = 20L * 1024 * 1024;
     static final int MAX_TOPICS = 10;
+    static final int MAX_SOURCE = 200;
     private static final int BATCH = 64;
     private static final String VALIDATION = "Los datos enviados deben corregirse";
     private static final byte[] PDF_MAGIC = "%PDF-".getBytes(StandardCharsets.US_ASCII);
@@ -79,13 +81,16 @@ public class KnowledgeDocumentService {
                     "El PDF es demasiado extenso para indexarlo; sube un capítulo o una parte del libro"));
         }
         String hash = ContentHash.sha256(bytes);
-        if (repository.findByHash(KnowledgeType.RECURSO, hash).isPresent()) {
-            throw new ConflictException("Este PDF ya fue cargado");
+        try {
+            if (repository.findByHash(KnowledgeType.RECURSO, hash).isPresent()) {
+                throw new ConflictException("Este PDF ya fue cargado");
+            }
+        } catch (KnowledgeUnavailableException e) {
+            throw KnowledgeUnavailableException.forUpload(e);
         }
 
         String documentId = UUID.randomUUID().toString();
-        String source = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank() ? "documento.pdf"
-                : file.getOriginalFilename().strip();
+        String source = baseName(file.getOriginalFilename());
         String createdAt = OffsetDateTime.now().toString();
         List<Document> chunks = new ArrayList<>();
         for (int i = 0; i < pieces.size(); i++) {
@@ -142,8 +147,19 @@ public class KnowledgeDocumentService {
             } catch (RuntimeException cleanup) {
                 log.warn("No se pudo limpiar el documento incompleto {}", documentId);
             }
-            throw e;
+            throw e instanceof KnowledgeUnavailableException unavailable
+                    ? KnowledgeUnavailableException.forUpload(unavailable) : e;
         }
+    }
+
+    /** Solo el nombre del archivo: sin carpetas (con / o con la barra invertida) y con un largo acotado. */
+    static String baseName(String clientName) {
+        String name = clientName == null ? "" : clientName.strip();
+        name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf((char) 92)) + 1).strip();
+        if (name.isEmpty() || name.equals("..")) {
+            return "documento.pdf";
+        }
+        return name.length() <= MAX_SOURCE ? name : name.substring(0, MAX_SOURCE - 4) + ".pdf";
     }
 
     private static KnowledgeDocumentResponse response(StoredDocument document, User viewer) {
@@ -221,14 +237,25 @@ public class KnowledgeDocumentService {
         }
     }
 
-    private static List<KnowledgeChunker.Piece> extract(byte[] bytes) {
+    /**
+     * Extrae el texto página a página. Los flujos del PDF van a archivos temporales (no a memoria), se rechaza lo que
+     * tenga más páginas de las permitidas antes de extraer nada y se corta en cuanto se supera el tope de fragmentos.
+     */
+    private List<KnowledgeChunker.Piece> extract(byte[] bytes) {
         List<KnowledgeChunker.Piece> pieces = new ArrayList<>();
-        try (PDDocument document = Loader.loadPDF(bytes)) {
+        try (PDDocument document = Loader.loadPDF(bytes, "", null, null, IOUtils.createTempFileOnlyStreamCache())) {
+            if (document.getNumberOfPages() > properties.maxPages()) {
+                throw new FieldValidationException(VALIDATION, Map.of("file",
+                        "El PDF no puede tener más de " + properties.maxPages() + " páginas; sube una parte del libro"));
+            }
             PDFTextStripper stripper = new PDFTextStripper();
             for (int page = 1; page <= document.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);
                 stripper.setEndPage(page);
                 pieces.addAll(KnowledgeChunker.split(stripper.getText(document), page));
+                if (pieces.size() > properties.maxChunks()) {
+                    return pieces;
+                }
             }
         } catch (IOException e) {
             throw new FieldValidationException(VALIDATION, Map.of("file", "No se pudo leer el PDF: está dañado o protegido"));

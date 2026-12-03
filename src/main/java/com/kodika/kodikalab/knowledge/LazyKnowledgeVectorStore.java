@@ -50,6 +50,7 @@ public class LazyKnowledgeVectorStore implements VectorStore {
                     PgVectorStore created = PgVectorStore.builder(jdbc,
                                     new DimensionAdjustingEmbeddingModel(embeddingModels::getIfAvailable,
                                             properties.dimensions()))
+                            .schemaName(properties.schemaName())
                             .vectorTableName(properties.tableName())
                             .dimensions(properties.dimensions())
                             .distanceType(PgVectorStore.PgDistanceType.COSINE_DISTANCE)
