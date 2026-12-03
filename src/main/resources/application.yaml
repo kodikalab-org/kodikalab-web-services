@@ -11,7 +11,7 @@ spring:
   # embeddings la aplicación arranca igual y el conocimiento queda no disponible, en lugar de impedir el arranque.
   autoconfigure:
     exclude: org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration
-  # PDF de recursos académicos: hasta 20 MB.
+  # PDF de recursos académicos (hasta 20 MB) y audio del dictado por voz; el servicio de voz aplica su propio límite de 5 MB.
   servlet:
     multipart:
       max-file-size: 20MB
@@ -23,12 +23,6 @@ spring:
     import: optional:file:.env[.properties]
   application:
     name: kodikalab
-
-  # Dictado por voz: el servidor rechaza por encima de 6 MB y el servicio aplica el límite de 5 MB (kodikalab.agent.voice).
-  servlet:
-    multipart:
-      max-file-size: 6MB
-      max-request-size: 6MB
 
   # IA desactivada por defecto: sin un perfil ai-groq o ai-openai no se crea ningún modelo ni se exige una clave.
   ai:
