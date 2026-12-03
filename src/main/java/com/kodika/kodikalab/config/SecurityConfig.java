@@ -90,6 +90,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/competitions/teams/{teamId}/official-results")
                         .hasRole(COACH)                                                                           // US-13
                         .requestMatchers(HttpMethod.GET, "/analytics/teams/{teamId}/weaknesses").hasRole(COACH)   // US-12
+                        .requestMatchers("/knowledge/documents", "/knowledge/documents/**").hasRole(COACH)       // Recursos
 
                         // Solo PRACTICANTE
                         .requestMatchers(HttpMethod.GET, "/users/me/codeforces/stats").hasRole(PRACTICANTE)

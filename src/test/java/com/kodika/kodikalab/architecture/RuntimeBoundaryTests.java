@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -105,7 +106,29 @@ class RuntimeBoundaryTests {
                         "/problems/codeforces/import", "/problems/codeforces/search",
                         "/problems/assigned/{competitionProblemId}", "/agent/chat", "/agent/confirm", "/agent/reject",
                         "/agent/conversations", "/agent/conversations/{id}", "/agent/conversations/{id}",
-                        "/agent/conversations/{id}");
+                        "/agent/conversations/{id}", "/knowledge/resources",
+                        "/knowledge/resources/for-problem/{competitionProblemId}", "/knowledge/documents",
+                        "/knowledge/documents", "/knowledge/documents/{documentId}");
+    }
+
+    @Test
+    @Transactional
+    void documentManagementIsOnlyForCoachesButResourcesAreForEveryone() throws Exception {
+        User practitioner = new User();
+        practitioner.setFullName("Prueba Recursos");
+        practitioner.setEmail("recursos." + UUID.randomUUID() + "@test.com");
+        practitioner.setPasswordHash("$2a$10$sin-uso");
+        practitioner.setRole(Role.PRACTICANTE);
+        practitioner.setStatus(UserStatus.ACTIVO);
+        practitioner.setCreatedAt(OffsetDateTime.now());
+        users.saveAndFlush(practitioner);
+        var token = Bearer.of(jwt.issue(practitioner).token());
+
+        mvc.perform(get("/api/knowledge/documents").contextPath("/api").with(token)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/knowledge/documents").contextPath("/api")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/knowledge/resources").contextPath("/api")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/knowledge/documents/" + UUID.randomUUID()).contextPath("/api").with(token))
+                .andExpect(status().isForbidden());
     }
 
     @Test
