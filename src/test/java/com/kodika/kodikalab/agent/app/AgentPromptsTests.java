@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 class AgentPromptsTests {
-    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register|prepare)[A-Z]\\w+");
+    private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:get|recommend|select|search|find|join|create|register|prepare|summarize)[A-Z]\\w+");
 
     private static String prompt(String name) throws IOException {
         return new ClassPathResource("prompts/" + name + ".md").getContentAsString(StandardCharsets.UTF_8);
@@ -109,7 +109,7 @@ class AgentPromptsTests {
     void theRouterNeverOffersAnAgentThatCannotWork() {
         var catalog = new AgentCatalog();
         assertThat(catalog.insightsAgent(mock(InsightTools.class)).description())
-                .doesNotContain("resumen de preparación");
+                .contains("resumen de desempeño");
         assertThat(catalog.infoAgent().description()).containsIgnoringCase("cómo usar");
     }
 

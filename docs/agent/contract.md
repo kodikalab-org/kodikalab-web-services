@@ -1,7 +1,7 @@
 # Contrato del agente de KodikaLab (F1.2)
 
 Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /agent/chat`** con los agentes
-`insights` (temas débiles y recomendación para coaches), `practice` (práctica del practicante), `teams` (US-15),
+`insights` (temas débiles, recomendación y resumen de desempeño del grupo para coaches), `practice` (práctica del practicante), `teams` (US-15),
 `actions` (US-19), `navigation` y `general`; el estado de cada pieza está en la sección 7.
 
 ## 1. Reglas generales
@@ -327,7 +327,7 @@ respuestas en streaming), debe propagar el contexto de seguridad.
 |---|---|
 | `AgentDefinition` (`agent/core`) | Creada |
 | `AgentResponse`, `ResponseData`, `TeamMatchInfo`, `ProblemInfo`, `ChartData`, `ActionInfo` | Creados |
-| `ToolOutcome`, `InsightTools` (`getWeakTopics`, `recommendProblems`, `selectProblems`) | Funcionando |
+| `ToolOutcome`, `InsightTools` (`getWeakTopics`, `summarizeTeamPerformance` (US-17), `recommendProblems`, `selectProblems`) | Funcionando |
 | `PracticeTools` (`recommendPractice`, `selectProblems`), agente `practice` | Funcionando |
 | `NavigationWorkflow`, agente `navigation` | Funcionando |
 | `UserContextBuilder` y registro de tokens y tiempos (`ModelCallLog`) | Funcionando |
