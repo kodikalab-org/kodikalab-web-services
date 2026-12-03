@@ -10,7 +10,7 @@ import java.util.Map;
  * Codeforces clasifica con etiquetas en inglés y el catálogo de KodikaLab usa nombres libres, casi siempre en español.
  * La comparación ignora mayúsculas y tildes; un nombre que ya es una etiqueta también coincide.
  */
-final class CodeforcesTopicTags {
+public final class CodeforcesTopicTags {
     /** Etiqueta de Codeforces y sus nombres en español; el primero es el que se muestra. */
     private static final Map<String, List<String>> NAMES = new LinkedHashMap<>();
     static {
@@ -45,20 +45,34 @@ final class CodeforcesTopicTags {
     private CodeforcesTopicTags() {
     }
 
-    static boolean matches(String topic, List<String> tags) {
+    public static boolean matches(String topic, List<String> tags) {
         String wanted = fold(topic);
         return tags.stream().anyMatch(tag -> fold(tag).equals(wanted)
                 || NAMES.getOrDefault(tag.toLowerCase(Locale.ROOT), List.of()).stream()
                         .anyMatch(name -> fold(name).equals(wanted)));
     }
 
+    /**
+     * Clave estable de un tema: la etiqueta de Codeforces si el nombre (en inglés o en español) la tiene, y el nombre
+     * sin tildes ni mayúsculas si no. Sirve para comparar los temas de un problema con los de un recurso.
+     */
+    public static String canonicalKey(String topic) {
+        String wanted = fold(topic);
+        for (Map.Entry<String, List<String>> entry : NAMES.entrySet()) {
+            if (entry.getKey().equals(wanted) || entry.getValue().stream().anyMatch(name -> fold(name).equals(wanted))) {
+                return entry.getKey();
+            }
+        }
+        return wanted;
+    }
+
     /** Nombre en español de una etiqueta; si no se conoce, la etiqueta tal cual. */
-    static String label(String tag) {
+    public static String label(String tag) {
         List<String> names = NAMES.get(tag.toLowerCase(Locale.ROOT));
         return names == null ? tag : names.getFirst();
     }
 
-    static String fold(String value) {
+    public static String fold(String value) {
         return Normalizer.normalize(value.strip(), Normalizer.Form.NFD).replaceAll("\\p{M}", "")
                 .toLowerCase(Locale.ROOT);
     }

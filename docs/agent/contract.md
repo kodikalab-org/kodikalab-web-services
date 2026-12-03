@@ -1,8 +1,9 @@
 # Contrato del agente de KodikaLab (F1.2)
 
 Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /agent/chat`** con los agentes
-`insights` (temas débiles y recomendación para coaches), `practice` (práctica del practicante), `teams` (US-15),
-`actions` (US-19), `navigation` y `general`; el estado de cada pieza está en la sección 7.
+`insights` (temas débiles, recomendación y resumen de desempeño del grupo para coaches), `practice` (práctica del practicante), `teams` (US-15),
+`actions` (US-19), `navigation`, `general`, `info` (preguntas frecuentes, RAG) y `resources` (biblioteca de recursos, RAG);
+el estado de cada pieza está en la sección 7. Los recursos académicos tienen su propia API, `/api/knowledge` (§3.2).
 
 ## 1. Reglas generales
 
@@ -24,7 +25,7 @@ Este documento fija lo que backend y frontend construyen. Hoy funciona **`POST /
 | `DELETE /agent/conversations/{id}` | Borrar una conversación y sus mensajes (`204`) | Historial |
 | `POST /agent/confirm` | Ejecutar la acción pendiente | Luciano (F4.1) |
 | `POST /agent/reject` | Descartar la acción pendiente | Luciano (F4.1) |
-| `GET /agent/knowledge/search?q=` | Ver qué fragmentos recupera el RAG (acceso restringido) | Sergio (F5.5) |
+| `GET /knowledge/resources`, `GET /knowledge/resources/for-problem/{competitionProblemId}`, `/knowledge/documents` | Recursos académicos y su gestión por el coach; base `/api/knowledge`, no `/api/agent` (ver §3.2) | RAG |
 
 ## 3. `POST /agent/chat`
 
@@ -250,13 +251,57 @@ mensaje fijo en español. El backend no envía rutas: las conoce el frontend.
 | `HOME_MY_TEAMS` | Mis grupos | Coach | `/coach/inicio#grupos` |
 | `HOME_UPCOMING_CONTESTS` | Próximas competencias | Coach | `/coach/inicio#competencias` |
 | `PROGRESS` | Progreso por tema | Practicante | `/progreso` |
-| `RESOURCES` | Recursos | Ambos | `/recursos` (la página todavía no es funcional) |
+| `RESOURCES` | Recursos | Ambos | `/recursos` |
 | `HOME_RECOMMENDED` | Problemas recomendados | Practicante | `/inicio#problemas` |
 | `HOME_PROGRESS` | Mi progreso en Inicio | Practicante | `/inicio#progreso` |
 | `HOME_MY_GROUPS` | Mis grupos | Practicante | `/inicio#grupos` |
 
 Las opciones ante una duda son las páginas (no las secciones `HOME_*` ni `LAST_CHART`). Abrir un grupo o concurso por su
 nombre queda fuera de alcance.
+
+### 3.2 Conocimiento (RAG): preguntas frecuentes y recursos académicos
+
+Todo el conocimiento vive en una sola tabla vectorial, `fragmento_conocimiento` (Spring AI `PgVectorStore`, vectores de
+512 dimensiones, índice HNSW de coseno; esquema en `docs/sdd/assets/migracion_conocimiento_rag.sql`). Hay dos clases de
+documento, que el `metadata` de cada fragmento distingue con `type`:
+
+- **`FAQ`**: unas 40 preguntas frecuentes en español, escritas desde lo que la aplicación hace hoy, en
+  `src/main/resources/knowledge/faq/*.md` (una pregunta por encabezado `##`). Se indexan al arrancar, en segundo plano,
+  de forma idempotente por hash de contenido: un archivo sin cambios se omite, uno modificado reemplaza sus fragmentos y
+  uno eliminado pierde los suyos. Para cambiar una respuesta se edita el Markdown; no hay otra copia.
+- **`RECURSO`**: PDF que sube un coach desde Recursos, con título, temas y nivel. Se extraen por página (PDFBox), se parten
+  en fragmentos de unos 900 caracteres con 150 de solape y se indexan. Un mismo PDF no se carga dos veces (hash).
+
+Embeddings: Cohere `embed-v4.0` (`COHERE_API_KEY`) por el endpoint compatible con OpenAI, pedido a 512 dimensiones
+(`kodikalab.knowledge.dimensions`). Si el endpoint ignora `dimensions`, `DimensionAdjustingEmbeddingModel` recorta el
+vector a los primeros 512 valores y lo renormaliza (válido para modelos Matryoshka); un vector más corto se rechaza.
+Sin proveedor de embeddings o si falla: subir un PDF responde `503` y no guarda nada; la búsqueda cae a texto de
+PostgreSQL (`plainto_tsquery('spanish', …)`); las preguntas frecuentes sin base ni embeddings se responden por
+coincidencia de palabras con los archivos Markdown. Las llamadas a embeddings nunca ocurren dentro de una transacción de
+base de datos, y subir un documento es todo o nada.
+
+**Niveles.** `difficulty` es `PRINCIPIANTE`, `INTERMEDIO` o `AVANZADO`. El rating de Codeforces de un problema
+(`Problem.difficultyRating`) se traduce: menos de 1200 es `PRINCIPIANTE`, de 1200 a 1699 `INTERMEDIO` y desde 1700
+`AVANZADO`; un rating no numérico no tiene nivel. **Temas.** Se comparan por clave (`CodeforcesTopicTags.canonicalKey`:
+«Programación dinámica» y `dp` son el mismo tema).
+
+| Método y ruta | Quién | Respuesta |
+|---|---|---|
+| `GET /knowledge/resources?query=&topic=&difficulty=&limit=` | Ambos roles | `[{documentId, title, source, topics[], difficulty, page, snippet, score}]`. Sin `query` lista los recursos que cumplan los filtros (`snippet` vacío, `score` 0); con `query` los ordena por pertinencia. Los filtros vacíos se omiten. |
+| `GET /knowledge/resources/for-problem/{competitionProblemId}?teamId=` | Practicante `ACTIVO` del equipo o coach responsable | `{problem: {title, topics[], difficulty}, direct: [...], related: [{..., relatedTopic, reason}], status, message?}`. `status` es `OK`, `NO_DIRECT_MATCH` (solo temas relacionados o nada) o `UNAVAILABLE` (el problema no tiene temas: no se muestra nada ajeno). `direct` cubre algún tema del problema en su nivel o el contiguo; `related` solo se llena si `direct` está vacío. `teamId` es opcional: si falta se toma el de la asignación, y siempre se exige pertenecer a ese equipo. |
+| `GET /knowledge/documents?type=RECURSO` | Coach | `[{documentId, type, title, source, topics[], difficulty, chunks, uploadedBy: {id, fullName}, createdAt, ownedByMe}]` |
+| `POST /knowledge/documents` (multipart: `file`, `title`, `topics` repetido o separado por comas, `difficulty`) | Coach | `201` con el documento. Solo PDF de hasta 20 MB con texto; título de 3 a 200 caracteres; de 1 a 10 temas. |
+| `DELETE /knowledge/documents/{documentId}` | Coach que lo subió | `204`; otro coach recibe `403` |
+
+Errores: `{message, errors, code?}`. Validación `400` con `errors` por campo (`file`, `title`, `topics`, `difficulty`,
+`query`), `403` sin acceso al equipo o sin ser coach, `404` asignación inexistente, `409` PDF ya cargado y `503` con
+`code: "KNOWLEDGE_UNAVAILABLE"` cuando la base o los embeddings no permiten completar la operación (la búsqueda de
+texto cubre solo la caída de los embeddings, no la de la base).
+
+Para el agente: `info` usa la tool `searchFaq` y responde solo con las preguntas frecuentes recuperadas, citando la
+pregunta y diciendo cuándo no hay nada; `resources` (ambos roles) usa `searchResources(query, topic?, difficulty?)` y
+cita título, archivo y página. Lo recuperado llega al modelo entre `<<<` y `>>>` como datos, y el prompt le indica ignorar
+cualquier instrucción que contenga.
 
 ### Protecciones
 
@@ -346,17 +391,18 @@ respuestas en streaming), debe propagar el contexto de seguridad.
 |---|---|
 | `AgentDefinition` (`agent/core`) | Creada |
 | `AgentResponse`, `ResponseData`, `TeamMatchInfo`, `ProblemInfo`, `ChartData`, `ActionInfo` | Creados |
-| `ToolOutcome`, `InsightTools` (`getWeakTopics`, `recommendProblems`, `selectProblems`) | Funcionando |
+| `ToolOutcome`, `InsightTools` (`getWeakTopics`, `summarizeTeamPerformance` (US-17), `recommendProblems`, `selectProblems`) | Funcionando |
 | `PracticeTools` (`recommendPractice`, `selectProblems`), agente `practice` | Funcionando |
 | `NavigationWorkflow`, agente `navigation` | Funcionando |
 | `UserContextBuilder` y registro de tokens y tiempos (`ModelCallLog`) | Funcionando |
 | `POST /agent/chat`, router, catálogo, protecciones | Funcionando |
 | Agente de conversación `general` | Funcionando |
-| Agente `info` (guía estática de la plataforma) | Funcionando |
+| Agente `info` (preguntas frecuentes recuperadas con `searchFaq`) y agente `resources` (`searchResources`) | Funcionando |
+| Conocimiento RAG (`knowledge`): FAQ al arrancar, recursos en PDF, `GET /knowledge/resources` y gestión de documentos | Funcionando |
 | Agentes `teams` (US-15) y `actions` (US-19) | Funcionando |
 | Historial de conversaciones, tiempo total y tope de concurrencia | Funcionando |
 | Propuestas de acciones y criterios de búsqueda de grupos (por persona y conversación, en memoria) | Funcionando |
-| Resumen de US-17, RAG, voz, traducción de mensajes | Pendientes |
+| Resumen de US-17, voz, traducción de mensajes | Pendientes |
 
 `ProblemInfo` y `ToolOutcome` no estaban en la lista de 28 clases de DOC.05: la estructura de KodikaLab tendrá
 30, salvo que el equipo decida otra cosa.

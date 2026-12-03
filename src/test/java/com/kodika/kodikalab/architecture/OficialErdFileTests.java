@@ -47,6 +47,9 @@ class OficialErdFileTests {
         if (type.startsWith("VARCHAR")) {
             return "character varying";
         }
+        if (type.startsWith("VECTOR(")) {
+            return "USER-DEFINED";
+        }
         return switch (type) {
             case "SERIAL", "INT", "INTEGER" -> "integer";
             case "TIMESTAMP WITH TIME ZONE" -> "timestamp with time zone";
@@ -54,6 +57,7 @@ class OficialErdFileTests {
             case "UUID" -> "uuid";
             case "BIGINT" -> "bigint";
             case "JSONB" -> "jsonb";
+            case "JSON" -> "json";
             case "TEXT[]" -> "ARRAY";
             default -> type;
         };
@@ -120,7 +124,7 @@ class OficialErdFileTests {
             String name = table.get("name").asString();
             if (name.equals("ranking_equipo_actual") || name.equals("resultado_oficial_competencia")
                     || name.equals("conversacion_agente") || name.equals("mensaje_agente")
-                    || name.equals("competencia_acceso")) {
+                    || name.equals("competencia_acceso") || name.equals("fragmento_conocimiento")) {
                 assertThat(table.get("comment").asString()).as("comentario de %s", name).startsWith("Extensión aprobada");
             }
         }

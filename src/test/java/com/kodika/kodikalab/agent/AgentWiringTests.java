@@ -6,13 +6,16 @@ import static org.mockito.Mockito.mock;
 import com.kodika.kodikalab.agent.app.AgentCatalog;
 import com.kodika.kodikalab.agent.app.context.UserContextBuilder;
 import com.kodika.kodikalab.agent.app.navigation.NavigationWorkflow;
+import com.kodika.kodikalab.agent.app.tools.FaqTools;
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.app.tools.PracticeTools;
+import com.kodika.kodikalab.agent.app.tools.ResourcesTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
 import com.kodika.kodikalab.agent.core.AgentRateLimiter;
 import com.kodika.kodikalab.agent.core.AgentService;
 import com.kodika.kodikalab.agent.core.routing.RoutingWorkflow;
 import com.kodika.kodikalab.analytics.TeamTopicReportService;
+import com.kodika.kodikalab.knowledge.KnowledgeSearchService;
 import com.kodika.kodikalab.analytics.TopicProgressService;
 import com.kodika.kodikalab.problems.codeforces.CodeforcesProblemCatalog;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
@@ -33,9 +36,11 @@ class AgentWiringTests {
     void springBuildsTheOrchestratorWithEveryAgent() {
         try (var context = new AnnotationConfigApplicationContext()) {
             for (Class<?> service : List.of(CurrentUserResolver.class, StudyGroupService.class,
-                    TeamTopicReportService.class, TopicProgressService.class, ProblemRecommendationService.class,
+                    TeamTopicReportService.class, com.kodika.kodikalab.analytics.TeamPerformanceSummaryService.class,
+                    TopicProgressService.class, ProblemRecommendationService.class,
                     PractitionerProfileService.class, CodeforcesProblemCatalog.class, CodeforcesClient.class,
-                    com.kodika.kodikalab.teams.groupmembership.GroupMembershipService.class)) {
+                    com.kodika.kodikalab.teams.groupmembership.GroupMembershipService.class,
+                    KnowledgeSearchService.class)) {
                 register(context, service);
             }
             register(context, com.kodika.kodikalab.teams.studygroup.TeamSearchService.class);
@@ -43,7 +48,8 @@ class AgentWiringTests {
             context.register(com.kodika.kodikalab.agent.app.tools.ActionsTools.class,
                     com.kodika.kodikalab.agent.app.context.PendingActionStore.class);
             context.register(com.kodika.kodikalab.agent.app.context.TeamSearchContext.class,
-                    com.kodika.kodikalab.agent.app.tools.TeamsTools.class, AgentCatalog.class, InsightTools.class, PracticeTools.class, AgentService.class,
+                    com.kodika.kodikalab.agent.app.tools.TeamsTools.class, AgentCatalog.class, InsightTools.class, PracticeTools.class, FaqTools.class,
+                    ResourcesTools.class, AgentService.class,
                     RoutingWorkflow.class, NavigationWorkflow.class, UserContextBuilder.class,
                     AgentRateLimiter.class, PractitionerTrainingService.class, PracticeRecommendationService.class,
                     com.kodika.kodikalab.recommendations.CandidateSampler.class,
@@ -55,7 +61,7 @@ class AgentWiringTests {
             assertThat(context.getBean(AgentService.class)).isNotNull();
             assertThat(context.getBeansOfType(AgentDefinition.class).values()).extracting(AgentDefinition::name)
                     .containsExactlyInAnyOrder("insights", "teams", "actions", "info", "general", "practice",
-                            "navigation");
+                            "navigation", "resources");
             Object teamTools = context.getBean(com.kodika.kodikalab.agent.app.tools.TeamsTools.class);
             for (AgentDefinition agent : context.getBeansOfType(AgentDefinition.class).values()) {
                 if (agent.name().equals("teams")) {
