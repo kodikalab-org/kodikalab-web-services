@@ -56,7 +56,8 @@ class InsightToolsLiveTests {
         when(reports.getReport(any())).thenReturn(new TeamTopicReportResponse(7, "m", "c", "e", 3, 0, List.of(
                 new TopicPerformance(1, "Programación dinámica", 4, 1, 3, 1, 0, new BigDecimal("25.00"), true))));
         var tools = new InsightTools(currentUser, mock(StudyGroupService.class), reports,
-                mock(ProblemRecommendationService.class));
+                mock(ProblemRecommendationService.class),
+                mock(com.kodika.kodikalab.analytics.TeamPerformanceSummaryService.class));
         var data = new ResponseData();
 
         runner.run(context -> {

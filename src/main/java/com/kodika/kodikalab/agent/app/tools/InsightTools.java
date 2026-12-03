@@ -4,8 +4,11 @@ import com.kodika.kodikalab.agent.app.dto.ChartData;
 import com.kodika.kodikalab.agent.app.dto.ProblemInfo;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
 import com.kodika.kodikalab.agent.app.tools.ToolOutcome.Status;
+import com.kodika.kodikalab.analytics.TeamPerformanceSummaryService;
 import com.kodika.kodikalab.analytics.TeamTopicReportService;
 import com.kodika.kodikalab.analytics.TopicReportDataException;
+import com.kodika.kodikalab.analytics.dto.TeamPerformanceSummary;
+import com.kodika.kodikalab.analytics.dto.TeamPerformanceSummary.TopicInsight;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse.TopicPerformance;
 import com.kodika.kodikalab.common.exception.BadRequestException;
@@ -46,9 +49,12 @@ public class InsightTools {
     private final StudyGroupService groupService;
     private final TeamTopicReportService reportService;
     private final ProblemRecommendationService recommendationService;
+    private final TeamPerformanceSummaryService summaryService;
 
     public InsightTools(CurrentUserResolver currentUserResolver, StudyGroupService groupService,
-                        TeamTopicReportService reportService, ProblemRecommendationService recommendationService) {
+                        TeamTopicReportService reportService, ProblemRecommendationService recommendationService,
+                        TeamPerformanceSummaryService summaryService) {
+        this.summaryService = summaryService;
         this.currentUserResolver = currentUserResolver;
         this.groupService = groupService;
         this.reportService = reportService;
@@ -63,6 +69,19 @@ public class InsightTools {
                     + "user did not name a team.") String teamName,
             ToolContext context) {
         return onTeam(teamName, context, teamId -> report(reportService.getReport(teamId), ResponseData.from(context)));
+    }
+
+    @Tool(name = "summarizeTeamPerformance", description = "Gets the performance summary of one of the coach's "
+            + "teams, built from its real results: what is confirmed, what still needs more evidence, strengths, "
+            + "topics to reinforce and what information is missing. Use it when the coach asks for a summary of the "
+            + "team's performance or how prepared the team is for a contest. Write the answer ONLY from what it "
+            + "returns, keeping what is confirmed apart from what needs more evidence, and state its limits.")
+    public ToolOutcome summarizeTeamPerformance(
+            @ToolParam(required = false, description = "Team name exactly as the user wrote it. Omit it when the "
+                    + "user did not name a team.") String teamName,
+            ToolContext context) {
+        return onTeam(teamName, context, "Solo el coach del grupo puede consultar su resumen de desempeño",
+                teamId -> summary(summaryService.getSummary(teamId)));
     }
 
     @Tool(name = "recommendProblems", description = "Recommends practice problems for one of the coach's teams, for "
@@ -120,9 +139,14 @@ public class InsightTools {
 
     /** Checks the role, finds which team is meant and turns the expected failures into outcomes. */
     private ToolOutcome onTeam(String teamName, ToolContext context, Function<Integer, ToolOutcome> action) {
+        return onTeam(teamName, context, "Solo un coach activo puede consultar el reporte de temas", action);
+    }
+
+    private ToolOutcome onTeam(String teamName, ToolContext context, String deniedMessage,
+                               Function<Integer, ToolOutcome> action) {
         User user = currentUserResolver.currentUser();
         if (!isActiveCoach(user)) {
-            return ToolOutcome.of(Status.DENIED, "Solo un coach activo puede consultar el reporte de temas");
+            return ToolOutcome.of(Status.DENIED, deniedMessage);
         }
         Integer teamId;
         if (teamName != null && !teamName.isBlank()) {
@@ -146,6 +170,35 @@ public class InsightTools {
             return new ToolOutcome(Status.INSUFFICIENT_DATA, exception.getMessage(),
                     List.copyOf(exception.getErrors().values()));
         }
+    }
+
+    private static ToolOutcome summary(TeamPerformanceSummary summary) {
+        List<String> details = new ArrayList<>();
+        var metrics = summary.metrics();
+        details.add("Equipo: " + summary.teamName());
+        if (summary.period() != null) {
+            details.add("Periodo analizado: " + summary.period().from() + " a " + summary.period().to());
+        }
+        details.add("Integrantes activos: " + metrics.activeMembers() + "; problemas asignados: "
+                + metrics.assignedProblems() + "; resueltos: " + metrics.solvedProblems() + "; competencias "
+                + "finalizadas: " + metrics.contestsFinished());
+        summary.strengths().forEach(item -> details.add("Fortaleza: " + insight(item)));
+        summary.toReinforce().forEach(item -> details.add("Por reforzar: " + insight(item)));
+        summary.confirmed().forEach(item -> details.add("Confirmado: " + item));
+        summary.needsEvidence().forEach(item -> details.add("Requiere más evidencia: " + item));
+        summary.unavailable().forEach(item -> details.add("No disponible: " + item));
+        return switch (summary.status()) {
+            case NO_DATA -> new ToolOutcome(Status.INSUFFICIENT_DATA, "No hay datos suficientes para resumir el "
+                    + "desempeño: no saques conclusiones, di qué información falta", details);
+            case LIMITED_ACTIVITY -> new ToolOutcome(Status.OK, "Actividad limitada: presenta los datos "
+                    + "disponibles, advierte el alcance y separa lo confirmado de lo que requiere más evidencia",
+                    details);
+            case OK -> new ToolOutcome(Status.OK, "Resumen del desempeño del equipo", details);
+        };
+    }
+
+    private static String insight(TopicInsight item) {
+        return item.topic() + " (" + item.evidence() + ")";
     }
 
     private ToolOutcome report(TeamTopicReportResponse report, ResponseData data) {

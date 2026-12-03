@@ -108,7 +108,7 @@ class AgentLiveTests {
                         "1200", ProblemRecommendation.Source.CATALOG, "motivo")),
                 1100, 1400, List.of()));
         var tools = new InsightTools(currentUser, mock(StudyGroupService.class), mock(TeamTopicReportService.class),
-                recommendations);
+                recommendations, mock(com.kodika.kodikalab.analytics.TeamPerformanceSummaryService.class));
 
         runner.run(context -> {
             var service = new AgentService(currentUser, new RoutingWorkflow(), agents(tools),

@@ -25,8 +25,8 @@ public class AgentCatalog {
     @Bean
     public AgentDefinition insightsAgent(InsightTools tools) {
         return new AgentDefinition("insights",
-                "Rendimiento de un equipo: temas débiles, recomendación de problemas para practicar o asignar y "
-                        + "temas por reforzar.",
+                "Rendimiento de un equipo: resumen de desempeño y de preparación del grupo antes de una competencia, "
+                        + "temas débiles, recomendación de problemas para practicar o asignar y temas por reforzar.",
                 Set.of(Role.COACH), false, List.of(tools));
     }
 
