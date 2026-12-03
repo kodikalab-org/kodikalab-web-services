@@ -313,7 +313,9 @@ class InsightToolsTests {
                 .contains("No tiene autorización");
 
         when(user.getRole()).thenReturn(Role.PRACTICANTE);
-        assertThat(call(callback("summarizeTeamPerformance"), "{}", 7)).contains("DENIED");
+        assertThat(call(callback("summarizeTeamPerformance"), "{}", 7)).contains("DENIED")
+                .contains("Solo el coach del grupo puede consultar su resumen de desempeño")
+                .doesNotContain("reporte de temas");
         verify(summaries, never()).getSummary(7);
     }
 

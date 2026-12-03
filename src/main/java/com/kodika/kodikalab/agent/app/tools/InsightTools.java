@@ -80,7 +80,8 @@ public class InsightTools {
             @ToolParam(required = false, description = "Team name exactly as the user wrote it. Omit it when the "
                     + "user did not name a team.") String teamName,
             ToolContext context) {
-        return onTeam(teamName, context, teamId -> summary(summaryService.getSummary(teamId)));
+        return onTeam(teamName, context, "Solo el coach del grupo puede consultar su resumen de desempeño",
+                teamId -> summary(summaryService.getSummary(teamId)));
     }
 
     @Tool(name = "recommendProblems", description = "Recommends practice problems for one of the coach's teams, for "
@@ -138,9 +139,14 @@ public class InsightTools {
 
     /** Checks the role, finds which team is meant and turns the expected failures into outcomes. */
     private ToolOutcome onTeam(String teamName, ToolContext context, Function<Integer, ToolOutcome> action) {
+        return onTeam(teamName, context, "Solo un coach activo puede consultar el reporte de temas", action);
+    }
+
+    private ToolOutcome onTeam(String teamName, ToolContext context, String deniedMessage,
+                               Function<Integer, ToolOutcome> action) {
         User user = currentUserResolver.currentUser();
         if (!isActiveCoach(user)) {
-            return ToolOutcome.of(Status.DENIED, "Solo un coach activo puede consultar el reporte de temas");
+            return ToolOutcome.of(Status.DENIED, deniedMessage);
         }
         Integer teamId;
         if (teamName != null && !teamName.isBlank()) {

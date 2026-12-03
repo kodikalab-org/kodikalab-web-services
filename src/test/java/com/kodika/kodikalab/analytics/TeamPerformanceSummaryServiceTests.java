@@ -170,7 +170,10 @@ class TeamPerformanceSummaryServiceTests {
         assertThat(summary.needsEvidence()).anyMatch(c -> c.startsWith("Grafos") && c.contains("al menos 3"))
                 .anyMatch(c -> c.contains("1 competencia(s) finalizada(s)") && c.contains("al menos 2"))
                 .anyMatch(c -> c.contains("3 problema(s) asignado(s)") && c.contains("al menos 5"));
-        assertThat(summary.strengths().getFirst().evidence()).contains("evidencia limitada");
+        assertThat(summary.strengths()).isEmpty();
+        assertThat(summary.needsEvidence()).anyMatch(c -> c.startsWith("Grafos")
+                && c.contains("posible fortaleza con poca evidencia"));
+        assertThat(summary.toReinforce()).extracting("topic").containsExactly("DP");
         assertThat(summary.toReinforce().getFirst().evidence()).doesNotContain("limitada");
         assertThat(summary.unavailable()).containsExactly(
                 "Resultado oficial confirmado de la última competencia («Concurso 1»)");

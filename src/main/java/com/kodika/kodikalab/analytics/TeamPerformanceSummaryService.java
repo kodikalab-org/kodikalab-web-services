@@ -57,7 +57,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>{@link #MIN_FINISHED_CONTESTS}: competencias finalizadas necesarias para valorar la preparación global.</li>
  *   <li>{@link #MIN_ASSIGNED_PROBLEMS}: problemas asignados (distintos) necesarios para valorar la preparación
  *       global.</li>
- *   <li>{@link #MIN_TOPIC_PROBLEMS}: problemas de un tema necesarios para confirmar su fortaleza o debilidad.</li>
+ *   <li>{@link #MIN_TOPIC_PROBLEMS}: problemas de un tema necesarios para confirmar su fortaleza o debilidad; los temas con menos solo aparecen
+ *       en {@code needsEvidence}, nunca en strengths/toReinforce.</li>
  *   <li>{@link #STRONG_COVERAGE} / {@link #WEAK_COVERAGE}: cobertura (%) desde la que un tema es fortaleza y bajo la
  *       que hay que reforzarlo; entre ambas no se concluye nada.</li>
  * </ul>
@@ -259,15 +260,16 @@ public class TeamPerformanceSummaryService {
             if (!strong && !weak) {
                 continue;
             }
-            String evidence = enough ? figures
-                    : figures + "; evidencia limitada (menos de " + MIN_TOPIC_PROBLEMS + " problemas del tema)";
-            (strong ? strengths : toReinforce).add(new TopicInsight(topic.topicName(), evidence));
-            String observation = topic.topicName() + ": " + (strong ? "buen desempeño" : "por reforzar") + ", " + figures;
             if (enough) {
-                confirmed.add(observation);
+                (strong ? strengths : toReinforce).add(new TopicInsight(topic.topicName(), figures));
+                confirmed.add(topic.topicName() + ": " + (strong ? "buen desempeño" : "por reforzar") + ", "
+                        + figures);
             } else {
-                needsEvidence.add(observation + ". Requiere al menos " + MIN_TOPIC_PROBLEMS
-                        + " problemas del tema para confirmarse");
+                // Con poca evidencia solo se menciona como posible tendencia, nunca como fortaleza o debilidad.
+                needsEvidence.add(topic.topicName() + ": " + topic.solvedProblems() + " de "
+                        + topic.assignedProblems() + " resueltos, " + (strong ? "posible fortaleza"
+                        : "posible tema por reforzar") + " con poca evidencia (se necesitan al menos "
+                        + MIN_TOPIC_PROBLEMS + " problemas del tema para confirmarlo)");
             }
         }
         if (report.pendingResolutions() > 0) {
