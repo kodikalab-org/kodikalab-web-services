@@ -1,7 +1,9 @@
 package com.kodika.kodikalab.agent.app;
 
+import com.kodika.kodikalab.agent.app.tools.FaqTools;
 import com.kodika.kodikalab.agent.app.tools.InsightTools;
 import com.kodika.kodikalab.agent.app.tools.PracticeTools;
+import com.kodika.kodikalab.agent.app.tools.ResourcesTools;
 import com.kodika.kodikalab.agent.app.tools.TeamsTools;
 import com.kodika.kodikalab.agent.app.tools.ActionsTools;
 import com.kodika.kodikalab.agent.core.AgentDefinition;
@@ -14,8 +16,8 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Los agentes de KodikaLab: especializados, uno de navegación y uno de conversación. El router lee sus descripciones,
- * así que solo hay agentes que funcionan. {@code info} no tiene tools: el agente de conversación responde con la guía
- * estática de la plataforma ({@code prompts/platform.md}).
+ * así que solo hay agentes que funcionan. {@code info} responde solo con las preguntas frecuentes que recupera
+ * ({@code searchFaq}): el contenido vive en {@code knowledge/faq}, no en un prompt que pueda desactualizarse.
  */
 @Configuration
 public class AgentCatalog {
@@ -43,10 +45,19 @@ public class AgentCatalog {
     }
 
     @Bean
-    public AgentDefinition infoAgent() {
+    public AgentDefinition infoAgent(FaqTools tools) {
         return new AgentDefinition("info",
-                "Cómo usar KodikaLab: qué secciones y funciones tiene la plataforma y para qué sirve cada una.",
-                Set.of(Role.COACH, Role.PRACTICANTE), true, List.of());
+                "Cómo usar KodikaLab: preguntas frecuentes sobre qué secciones y funciones tiene la plataforma y el "
+                        + "asistente, y cómo se hace cada cosa paso a paso.",
+                Set.of(Role.COACH, Role.PRACTICANTE), true, List.of(tools));
+    }
+
+    @Bean
+    public AgentDefinition resourcesAgent(ResourcesTools tools) {
+        return new AgentDefinition("resources",
+                "Material de estudio: buscar en la biblioteca de Recursos (libros, guías y PDFs que subieron los "
+                        + "coaches) por tema o nivel, para aprender o repasar algo.",
+                Set.of(Role.COACH, Role.PRACTICANTE), true, List.of(tools));
     }
 
     @Bean
