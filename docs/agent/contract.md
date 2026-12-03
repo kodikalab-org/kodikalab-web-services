@@ -265,7 +265,7 @@ Todo el conocimiento vive en una sola tabla vectorial, `fragmento_conocimiento` 
 512 dimensiones, índice HNSW de coseno; esquema en `docs/sdd/assets/migracion_conocimiento_rag.sql`). Hay dos clases de
 documento, que el `metadata` de cada fragmento distingue con `type`:
 
-- **`FAQ`**: unas 40 preguntas frecuentes en español, escritas desde lo que la aplicación hace hoy, en
+- **`FAQ`**: unas 40 a 50 preguntas frecuentes en español, escritas desde lo que la aplicación hace hoy, en
   `src/main/resources/knowledge/faq/*.md` (una pregunta por encabezado `##`). Se indexan al arrancar, en segundo plano,
   de forma idempotente por hash de contenido: un archivo sin cambios se omite, uno modificado reemplaza sus fragmentos y
   uno eliminado pierde los suyos. Para cambiar una respuesta se edita el Markdown; no hay otra copia.
@@ -298,8 +298,9 @@ Errores: `{message, errors, code?}`. Validación `400` con `errors` por campo (`
 `code: "KNOWLEDGE_UNAVAILABLE"` cuando la base o los embeddings no permiten completar la operación (la búsqueda de
 texto cubre solo la caída de los embeddings, no la de la base).
 
-Para el agente: `info` usa la tool `searchFaq` y responde solo con las preguntas frecuentes recuperadas, citando la
-pregunta y diciendo cuándo no hay nada; `resources` (ambos roles) usa `searchResources(query, topic?, difficulty?)` y
+Para el agente: `info` usa la tool `searchFaq` y responde con sus palabras solo a partir de las preguntas frecuentes
+recuperadas, dice cuándo no hay nada y cierra con una única línea `Fuente: «<pregunta>»` (varias separadas por `, `) que
+la pantalla omite al leer en voz alta; `resources` (ambos roles) usa `searchResources(query, topic?, difficulty?)` y
 cita título, archivo y página. Lo recuperado llega al modelo entre `<<<` y `>>>` como datos, y el prompt le indica ignorar
 cualquier instrucción que contenga.
 
