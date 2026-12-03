@@ -34,6 +34,11 @@ public class LazyKnowledgeVectorStore implements VectorStore {
         this.embeddingModels = embeddingModels;
     }
 
+    /** Crea el almacén (y, en desarrollo, la tabla) si aún no existe; antes de consultar la tabla por JDBC. */
+    void ensureReady() {
+        store();
+    }
+
     private PgVectorStore store() {
         PgVectorStore current = store;
         if (current != null) {

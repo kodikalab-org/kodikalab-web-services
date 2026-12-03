@@ -28,7 +28,7 @@ public class PgKnowledgeRepository implements KnowledgeRepository {
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {
     };
 
-    private final VectorStore store;
+    private final LazyKnowledgeVectorStore store;
     private final JdbcTemplate jdbc;
     private final String table;
     private final ObjectMapper json = new ObjectMapper();
@@ -114,6 +114,7 @@ public class PgKnowledgeRepository implements KnowledgeRepository {
         }
         sql.append(" ORDER BY rank DESC LIMIT ?");
         params.add(limit);
+        store.ensureReady();
         return guard(() -> jdbc.query(sql.toString(), ps -> bind(ps, params), (rs, row) -> {
             double rank = rs.getDouble("rank");
             return hit(parse(rs.getString("metadata")), rs.getString("content"), Math.min(1.0, rank));
@@ -141,6 +142,7 @@ public class PgKnowledgeRepository implements KnowledgeRepository {
         String sql = "SELECT * FROM (SELECT DISTINCT ON (metadata->>'documentId') metadata::text AS metadata, "
                 + "count(*) OVER (PARTITION BY metadata->>'documentId') AS chunks FROM " + table + " " + where
                 + " ORDER BY metadata->>'documentId', (metadata->>'chunkIndex')::int) d ORDER BY metadata::jsonb->>'createdAt' DESC";
+        store.ensureReady();
         return guard(() -> jdbc.query(sql, (rs, row) -> {
             Map<String, Object> meta = parse(rs.getString("metadata"));
             return new StoredDocument(text(meta, KnowledgeMetadata.DOCUMENT_ID),
