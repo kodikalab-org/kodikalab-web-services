@@ -28,6 +28,14 @@ import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(properties={"spring.ai.model.chat=none","spring.ai.model.embedding=none"})
 @AutoConfigureMockMvc(print=MockMvcPrint.NONE)
@@ -42,6 +50,7 @@ class AgentActionsIntegrationTests {
     @Autowired ActionService actions;
     @Autowired PendingActionStore store;
     @MockitoSpyBean StudyGroupService groups;
+    @MockitoBean ChatModel model;
     Account coach;
     String passwordHash;
     String session;
@@ -172,6 +181,46 @@ class AgentActionsIntegrationTests {
         }
         int actual=jdbc.queryForObject("SELECT count(*) FROM practicante_grupo WHERE grupo_id=? AND estado='ACTIVO'",Integer.class,teamId);
         assertThat(actual).isEqualTo(1);
+    }
+
+    @Test void chatChoicesAreStoredAndClickingOnePreparesThatGroupWithoutWriting() throws Exception {
+        int twin = team();
+        Account practitioner = account("PRACTICANTE");
+        String token = login(practitioner);
+        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
+        var call = new AssistantMessage.ToolCall("call1", "function", "prepareJoinGroup",
+                "{\"groupName\":\"" + teamName + "\"}");
+        when(model.call(any(Prompt.class))).thenReturn(
+                new ChatResponse(List.of(new Generation(new AssistantMessage("{\"agent\":\"actions\"}")))),
+                new ChatResponse(List.of(new Generation(AssistantMessage.builder().content("").toolCalls(List.of(call)).build()))));
+
+        String asked = chat(token, "Quiero unirme a " + teamName, null);
+        assertThat((List<?>) JsonPath.read(asked, "$.choices.options")).hasSize(2);
+        String id = JsonPath.read(asked, "$.conversationId");
+        String history = mvc.perform(get("/api/agent/conversations/" + id).contextPath("/api").with(Bearer.of(token)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat((List<?>) JsonPath.read(history, "$.messages[1].response.choices.options")).hasSize(2);
+
+        clearInvocations(model);
+        String ready = chat(token, JsonPath.read(asked, "$.choices.options[1].message"), id);
+        verify(model, never()).call(any(Prompt.class));
+        assertThat((String) JsonPath.read(ready, "$.message")).isEqualTo("Revisa la propuesta y pulsa Confirmar o Cancelar.");
+        String joined = "SELECT count(*) FROM practicante_grupo WHERE practicante_id=?";
+        assertThat(jdbc.queryForObject(joined, Integer.class, practitioner.id())).isZero();
+
+        mvc.perform(post("/api/agent/confirm").contextPath("/api").with(Bearer.of(token)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"conversationId\":\"" + id + "\",\"actionId\":\"" + JsonPath.read(ready, "$.action.actionId") + "\"}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT grupo_id FROM practicante_grupo WHERE practicante_id=?", Integer.class,
+                practitioner.id())).isEqualTo(twin);
+    }
+
+    private String chat(String token, String message, String conversationId) throws Exception {
+        String body = "{\"message\":\"" + message + "\""
+                + (conversationId == null ? "" : ",\"conversationId\":\"" + conversationId + "\"") + "}";
+        return mvc.perform(post("/api/agent/chat").contextPath("/api").with(Bearer.of(token))
+                .contentType(MediaType.APPLICATION_JSON).characterEncoding("UTF-8").content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 
     private Account account(String role) {

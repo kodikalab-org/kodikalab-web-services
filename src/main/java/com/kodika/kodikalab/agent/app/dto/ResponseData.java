@@ -25,6 +25,7 @@ public final class ResponseData {
     private boolean actionPreparationStarted;
     private NavigationInfo navigation;
     private List<NavigationInfo> navigationOptions;
+    private ChoicesInfo choices;
     /** Cards the model may choose among, by key. They are never serialized. */
     private Map<String, ProblemInfo> candidates = Map.of();
     private Set<String> defaultKeys = Set.of();
@@ -85,8 +86,12 @@ public final class ResponseData {
         this.navigationOptions = List.copyOf(navigationOptions);
     }
 
+    public void setChoices(ChoicesInfo choices) {
+        this.choices = choices;
+    }
+
     public AgentResponse toResponse(String conversationId, String agent, String message) {
         return new AgentResponse(conversationId, agent, message, teams, problems, chart, action, navigation,
-                navigationOptions);
+                navigationOptions, choices);
     }
 }

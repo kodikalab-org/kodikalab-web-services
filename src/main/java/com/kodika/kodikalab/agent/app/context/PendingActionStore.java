@@ -33,6 +33,9 @@ public class PendingActionStore {
         public Entry { fields = Map.copyOf(fields); }
     }
     private final Map<String, Entry> entries = new HashMap<>();
+    /** Options offered for a draft: entry id, then option message, then the data that option adds. */
+    private final Map<String, Map<String, Map<String, Object>>> offers = new HashMap<>();
+    public record Selection(Type type, Map<String, Object> changes) { }
     private final Clock clock;
 
     public PendingActionStore() { this(Clock.systemUTC()); }
@@ -43,6 +46,20 @@ public class PendingActionStore {
         return entries.values().stream().filter(e -> e.userId().equals(userId)
                 && e.conversationId().equals(conversationId) && (e.state() == State.INCOMPLETE || e.state() == State.PENDING
                 || e.state() == State.EXECUTING || e.state() == State.UNKNOWN)).findFirst();
+    }
+
+    /** Replaces the options of a draft; an empty map removes them. */
+    public synchronized void offer(Entry draft, Map<String, Map<String, Object>> options) {
+        if (options.isEmpty()) offers.remove(draft.id());
+        else offers.put(draft.id(), Map.copyOf(options));
+    }
+
+    /** The option of the current draft of this person and conversation whose message is exactly this text. */
+    public synchronized Optional<Selection> selection(Integer userId, String conversationId, String message) {
+        return active(userId, conversationId)
+                .filter(e -> e.state() == State.INCOMPLETE || e.state() == State.PENDING)
+                .flatMap(e -> Optional.ofNullable(offers.getOrDefault(e.id(), Map.of()).get(message.strip()))
+                        .map(changes -> new Selection(e.type(), changes)));
     }
 
     public synchronized Entry edit(Integer userId, String conversationId, Type type, Map<String, Object> changes) {
@@ -77,6 +94,7 @@ public class PendingActionStore {
         Entry ready = new Entry(current.id(), current.userId(), current.conversationId(), current.type(), current.fields(),
                 operation, summary, current.createdAt(), current.expiresAt(), State.PENDING, null);
         entries.put(ready.id(), ready);
+        offers.remove(ready.id());
         return ready;
     }
 
@@ -118,6 +136,7 @@ public class PendingActionStore {
 
     private void clean() {
         entries.values().removeIf(e -> e.state() != State.EXECUTING && !clock.instant().isBefore(e.expiresAt()));
+        offers.keySet().retainAll(entries.keySet());
     }
 
     private static ConflictException unavailable() {
