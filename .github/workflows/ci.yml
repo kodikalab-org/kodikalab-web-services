@@ -55,7 +55,7 @@ jobs:
           done
 
       - name: Build and test
-        run: mvn -B --no-transfer-progress verify -Dsurefire.rerunFailingTestsCount=2
+        run: mvn -B --no-transfer-progress verify
 
       - name: Keep the test reports
         if: always()
