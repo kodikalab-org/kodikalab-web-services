@@ -66,6 +66,40 @@ class ActionServiceTests {
         verify(groups,never()).createGroup(any());
     }
 
+    @Test void aGroupWithoutDataAsksForEverythingMissingInOneMessage() {
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of()))
+            .isInstanceOfSatisfying(SelectionRequiredException.class, asked -> assertThat(asked.choices().options()).hasSize(2))
+            .hasMessage("Para preparar el grupo, indícame en un solo mensaje: el nombre; si lo guardo como borrador o lo publico; el nivel esperado (solo si lo publico); el cupo (solo si lo publico).");
+        verify(groups,never()).createGroup(any());
+    }
+
+    @Test void suppliedGroupDataIsNeverAskedAgain() {
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("maxCapacity",10)))
+            .hasMessage("Para preparar el grupo, indícame en un solo mensaje: el nombre; si lo guardo como borrador o lo publico; el nivel esperado (solo si lo publico).");
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("name","A")))
+            .hasMessage("Para preparar el grupo, indícame en un solo mensaje: si lo guardo como borrador o lo publico; el nivel esperado (solo si lo publico).");
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("expectedLevel","Div3")))
+            .hasMessage("¿Quieres guardar el grupo como borrador o publicarlo?");
+        Entry ready = service.prepare(conversation,Type.CREATE_GROUP,Map.of("draft",false));
+        assertThat(ready.state()).isEqualTo(State.PENDING);
+        verify(groups,never()).createGroup(any()); verifyNoInteractions(tx);
+    }
+
+    @Test void publishingAsksForLevelAndCapacityTogether() {
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("name","A","draft",false)))
+            .isInstanceOf(BadRequestException.class)
+            .hasMessage("Para preparar el grupo, indícame en un solo mensaje: el nivel esperado; el cupo.");
+    }
+
+    @Test void aSingleMissingGroupValueKeepsItsOwnQuestion() {
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("draft",true)))
+            .hasMessage("¿Qué nombre tendrá el grupo?");
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("name","A","draft",false,"maxCapacity",5,"newAction",true)))
+            .hasMessage("Indica el nivel esperado para publicar el grupo.");
+        assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("name","A","draft",false,"expectedLevel","Div3","newAction",true)))
+            .hasMessage("Indica el cupo para publicar el grupo.");
+    }
+
     @Test void continuationsRetainDraftAndCorrectionsReplaceConfirmation() {
         assertThatThrownBy(() -> service.prepare(conversation,Type.CREATE_GROUP,Map.of("name","A"))).isInstanceOf(BadRequestException.class);
         Entry old = service.prepare(conversation,Type.CREATE_GROUP,Map.of("draft",true));

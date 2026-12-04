@@ -176,13 +176,15 @@ public class ActionService {
 
     private Entry resolveCreate(Entry draft) {
         Map<String, Object> f = draft.fields();
-        String name = required(f, "name", "¿Qué nombre tendrá el grupo?");
+        String name = text(f, "name");
         if (!(f.get("draft") instanceof Boolean draftMode)) {
-            throw selection("¿Quieres guardar el grupo como borrador o publicarlo?", "¿Cómo guardo el grupo?",
-                    List.of(true, false), mode -> mode ? "Borrador" : "Publicar",
-                    mode -> mode ? "Solo tú lo ves y puedes completarlo después" : "Queda visible; requiere nivel y cupo",
-                    (mode, label) -> mode ? "Guardar el grupo como borrador" : "Publicar el grupo",
-                    mode -> Map.of("draft", mode));
+            List<String> missing = missingGroupData(f);
+            throw modeSelection(missing.size() == 1 ? "¿Quieres guardar el grupo como borrador o publicarlo?"
+                    : askTogether(missing));
+        }
+        if (isBlank(name)) {
+            List<String> missing = missingGroupData(f);
+            throw new BadRequestException(missing.size() == 1 ? "¿Qué nombre tendrá el grupo?" : askTogether(missing));
         }
         GroupVisibility visibility;
         try { visibility = GroupVisibility.valueOf((String) f.getOrDefault("visibility", "PUBLICO")); }
@@ -191,14 +193,42 @@ public class ActionService {
         var request = new CreateStudyGroupRequest(name, text(f, "description"), text(f, "expectedLevel"),
                 (Integer) f.get("maxCapacity"), text(f, "sessionSchedule"), visibility, draftMode);
         validate(request);
-        if (!draftMode) {
-            required(f, "expectedLevel", "Indica el nivel esperado para publicar el grupo.");
-            if (request.maxCapacity() == null) throw new BadRequestException("Indica el cupo para publicar el grupo.");
+        List<String> missing = missingGroupData(f);
+        if (missing.size() > 1) throw new BadRequestException(askTogether(missing));
+        if (!missing.isEmpty()) {
+            throw new BadRequestException(isBlank(request.expectedLevel())
+                    ? "Indica el nivel esperado para publicar el grupo." : "Indica el cupo para publicar el grupo.");
         }
         return ready(draft, new Create(request), (draftMode ? "Guardar como borrador" : "Publicar") + " el grupo «" + name
                 + "». Ingreso: " + (visibility == GroupVisibility.PUBLICO ? "directo" : "con aprobación del coach")
                 + ". Nivel: " + shown(request.expectedLevel()) + ". Cupo: " + shown(request.maxCapacity())
                 + ". Horario: " + shown(request.sessionSchedule()) + ". Descripción: " + shown(request.description()) + ".");
+    }
+
+    /** Todo lo que todavía falta para crear el grupo, para pedirlo de una sola vez. */
+    private static List<String> missingGroupData(Map<String, Object> fields) {
+        Boolean draftMode = fields.get("draft") instanceof Boolean mode ? mode : null;
+        List<String> missing = new ArrayList<>();
+        if (isBlank(text(fields, "name"))) missing.add("el nombre");
+        if (draftMode == null) missing.add("si lo guardo como borrador o lo publico");
+        if (!Boolean.TRUE.equals(draftMode)) {
+            String condition = draftMode == null ? " (solo si lo publico)" : "";
+            if (isBlank(text(fields, "expectedLevel"))) missing.add("el nivel esperado" + condition);
+            if (fields.get("maxCapacity") == null) missing.add("el cupo" + condition);
+        }
+        return missing;
+    }
+
+    private static String askTogether(List<String> missing) {
+        return "Para preparar el grupo, indícame en un solo mensaje: " + String.join("; ", missing) + ".";
+    }
+
+    private static SelectionRequiredException modeSelection(String message) {
+        return selection(message, "¿Cómo guardo el grupo?",
+                List.of(true, false), mode -> mode ? "Borrador" : "Publicar",
+                mode -> mode ? "Solo tú lo ves y puedes completarlo después" : "Queda visible; requiere nivel y cupo",
+                (mode, label) -> mode ? "Guardar el grupo como borrador" : "Publicar el grupo",
+                mode -> Map.of("draft", mode));
     }
 
     private Entry resolveOfficial(Entry draft) {
@@ -389,11 +419,6 @@ public class ActionService {
         if (!errors.isEmpty()) throw new FieldValidationException("Corrige los datos de la propuesta", errors);
     }
 
-    private static String required(Map<String, Object> fields, String key, String message) {
-        String value = text(fields, key);
-        if (isBlank(value)) throw new BadRequestException(message);
-        return value;
-    }
     private static boolean isBlank(String value) { return value == null || value.isBlank() || value.equals("?"); }
     private static String text(Map<String, Object> fields, String key) { return (String) fields.get(key); }
     private static String shown(Object value) { return value == null ? "no indicado" : value.toString(); }

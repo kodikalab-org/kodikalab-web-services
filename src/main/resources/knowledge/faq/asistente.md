@@ -19,7 +19,7 @@ Sí, si tu navegador lo permite. Junto al cuadro de mensaje hay dos botones que 
 Sí. Tus chats se guardan en tu cuenta: puedes volver a una conversación anterior, renombrarla o borrarla desde la lista de chats, también desde otro dispositivo. El asistente recibe solo los últimos mensajes de la conversación, así que si algo depende de un mensaje antiguo, conviene repetir el contexto.
 
 ## ¿El asistente puede hacer cambios por mí, como unirme a un grupo?
-Puede preparar algunas acciones, pero no las ejecuta por sí mismo. Un practicante puede preparar unirse a un grupo; un coach puede preparar crear un grupo o registrar un resultado oficial. La acción queda como una tarjeta con su resumen y solo se realiza cuando pulsas «Confirmar acción»; con «Cancelar acción» la descartas. Escribir «sí» o «confirmo» en el chat no la confirma.
+Puede preparar algunas acciones, pero no las ejecuta por sí mismo. Un practicante puede preparar unirse a un grupo; un coach puede preparar crear un grupo o registrar un resultado oficial. La acción queda como una tarjeta con su resumen y solo se realiza cuando pulsas «Confirmar acción»; con «Cancelar acción» la descartas. Si para crear un grupo faltan datos, los pide todos en un solo mensaje y no vuelve a preguntar los que ya diste. Escribir «sí» o «confirmo» en el chat no la confirma.
 
 ## ¿Qué cosas no puede hacer el asistente?
 No inventa datos: sus cifras, problemas y grupos salen de la plataforma, y si no tiene la información, lo dice. No ve datos de cuentas ajenas, no prepara acciones fuera de tu rol, no realiza acciones sin que las confirmes y no registra por ti que resolviste un problema de Codeforces, porque eso se verifica en la pantalla del problema. Tampoco tiene información en tiempo real, como noticias recientes.
