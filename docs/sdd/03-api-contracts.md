@@ -1086,7 +1086,7 @@ Pedir con `PATCH` el estado que el horario ya alcanzó responde `200` con la com
 | --- | --- |
 | `PROGRAMADA` | Asignar problemas. No se registran resoluciones (`409`: la competencia aún no ha comenzado). |
 | `EN_CURSO` | Asignar problemas y registrar resoluciones. |
-| `FINALIZADA` | Confirmar el resultado oficial y generar el reporte de temas (US-12). Ya no se registran ni verifican resoluciones, ni se asignan problemas (`409`). |
+| `FINALIZADA` | Confirmar el resultado oficial, generar el reporte de temas (US-12) y verificar en Codeforces los envíos hechos entre `startsAt` y `endsAt`. Ya no se registran resoluciones a mano ni se asignan problemas (`409`). |
 
 Errores `{ "message": "...", "errors": {} }`: `400` cuerpo inválido o `status` ausente o desconocido (`errors.status`) e
 identificador no numérico; `401` sin token válido; `403` cuenta no coach o coach de otro equipo; `404` competencia
@@ -1238,7 +1238,15 @@ declarado cuenta igual en el ranking (US-11) y en el reporte de temas (US-12) ha
 registro verificado. Rechaza otro
 `ACCEPTED` para la misma membresía/asignación sin modificar los intentos anteriores. Otros equipos o
 competencias conservan registros independientes. Mientras la competencia está `PROGRAMADA` responde `409` (empieza a su
-hora de inicio, o antes si el coach la inicia con `PATCH /competitions/{competitionId}/status`) y también cuando está `FINALIZADA` (`409`); solo se permite durante `EN_CURSO`. La importación de Codeforces cuenta únicamente los envíos con `startsAt <= hora <= endsAt`.
+hora de inicio, o antes si el coach la inicia con `PATCH /competitions/{competitionId}/status`) y también cuando está `FINALIZADA` (`409`); el registro manual solo se permite durante `EN_CURSO`.
+
+`POST /competitions/teams/{teamId}/problems/{competitionProblemId}/resolutions/codeforces` (sin cuerpo) verifica un
+problema de Codeforces con la competencia `EN_CURSO` o `FINALIZADA` (`PROGRAMADA`: `409`) y responde `200` con
+`handle`, `found`, `imported`, `updated`, `pending` y `progress`. Cuenta únicamente los envíos con
+`startsAt <= hora <= endsAt`, y exige la misma membresía, asignación y clave que durante la competencia. El modelo no
+guarda el momento real de un cierre adelantado: aun así el límite es el `endsAt` programado. Lo importado después del
+cierre cambia la clasificación (resueltos, penalidad y posiciones), el ranking y los reportes, que se calculan desde
+los intentos; no modifica un resultado oficial ya registrado. Solo se revisan los 1000 envíos más recientes del usuario.
 
 GET devuelve `200` con `teamId`, `membershipId`, `userId` y `acceptedProblems`: problemas distintos aceptados
 del practicante en ese equipo, según US-11. Sin actividad, el conteo es cero. POST recalcula ese avance antes

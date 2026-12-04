@@ -1,5 +1,8 @@
 package com.kodika.kodikalab.competitions;
 
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesClient;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesProblemClient;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesSubmission;
 import com.kodika.kodikalab.support.Bearer;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -23,10 +26,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -47,6 +54,7 @@ class CompetitionScheduleIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
+    @MockitoBean(extraInterfaces = CodeforcesProblemClient.class) CodeforcesClient codeforces;
     String coachSession;
     String memberSession;
     int teamId;
@@ -147,6 +155,37 @@ class CompetitionScheduleIntegrationTests {
     }
 
     @Test
+    void aFinishedCompetitionStillVerifiesTheCodeforcesSubmissionsMadeDuringIt() throws Exception {
+        int ended = competition("EN_CURSO", -120, -60);
+        int assigned = codeforcesAssignment(ended);
+        mvc.perform(post("/api/competitions/" + ended + "/official-result").contextPath("/api")
+                        .with(Bearer.of(coachSession)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"finalPosition\":3,\"solvedProblems\":0,\"confirm\":true}"))
+                .andExpect(status().isCreated());
+        long start = jdbc.queryForObject("SELECT floor(extract(epoch FROM fecha_inicio))::bigint FROM competencia "
+                + "WHERE id = ?", Long.class, ended);
+        when(codeforces.findRecentSubmissions(eq("tester"), anyInt())).thenReturn(List.of(
+                submission(1, start - 30 * 60),        // antes del inicio
+                submission(2, start + 30 * 60 + 30),   // durante la competencia
+                submission(3, start + 90 * 60)));      // después del fin
+
+        verification(assigned).andExpect(status().isOk()).andExpect(jsonPath("$.handle").value("tester"))
+                .andExpect(jsonPath("$.found").value(1)).andExpect(jsonPath("$.imported").value(1))
+                .andExpect(jsonPath("$.progress.acceptedProblems").value(1));
+
+        standings(ended, coachSession).andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].solved").value(1))
+                .andExpect(jsonPath("$.rows[0].penaltyMinutes").value(30));
+        mvc.perform(get("/api/competitions/" + ended + "/official-result").contextPath("/api")
+                        .with(Bearer.of(coachSession)))
+                .andExpect(jsonPath("$.solvedProblems").value(0)).andExpect(jsonPath("$.finalPosition").value(3));
+        register(assigned).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("La competencia ya finalizó: no se pueden registrar más resoluciones"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM resolucion_problema WHERE competencia_problema_id = ?",
+                Integer.class, assigned)).isEqualTo(1);
+    }
+
+    @Test
     void theOfficialResultCanBeConfirmedOnceTheEndPassed() throws Exception {
         int ended = competition("PROGRAMADA", -120, -60);
 
@@ -218,6 +257,30 @@ class CompetitionScheduleIntegrationTests {
         return mvc.perform(post("/api/competitions/teams/" + teamId + "/problems/" + competitionProblemId
                         + "/resolutions").contextPath("/api").with(Bearer.of(memberSession))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"Java\"}"));
+    }
+
+    private ResultActions verification(int competitionProblemId) throws Exception {
+        return mvc.perform(post("/api/competitions/teams/" + teamId + "/problems/" + competitionProblemId
+                + "/resolutions/codeforces").contextPath("/api").with(Bearer.of(memberSession)));
+    }
+
+    private static CodeforcesSubmission submission(long id, long epochSecond) {
+        return new CodeforcesSubmission(epochSecond, 4, "A", null, "OK", id, 10, "Java 21", 15, 1024L);
+    }
+
+    private int codeforcesAssignment(int competitionId) {
+        jdbc.update("""
+                UPDATE practicante SET codeforces_handle = 'tester'
+                WHERE usuario_id IN (SELECT practicante_id FROM practicante_grupo WHERE grupo_id = ?)
+                """, teamId);
+        int problemId = jdbc.queryForObject("""
+                INSERT INTO problema(titulo, url_problema, plataforma_origen, codigo_origen)
+                VALUES ('Watermelon', ?, 'CODEFORCES', '4A') RETURNING id
+                """, Integer.class, "https://codeforces.com/problemset/problem/4/A?" + UUID.randomUUID());
+        return jdbc.queryForObject("""
+                INSERT INTO competencia_problema(competencia_id, problema_id, orden_letra)
+                VALUES (?, ?, 'A') RETURNING id
+                """, Integer.class, competitionId, problemId);
     }
 
     /** Inicio y fin en minutos respecto de ahora. */

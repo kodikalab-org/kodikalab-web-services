@@ -123,7 +123,8 @@ class ManualResolutionServiceTests {
         assignment.getCompetition().setStatus(CompetitionStatus.PROGRAMADA);
 
         assertThatThrownBy(() -> service.registerManualAccepted(1, 50, request))
-                .isInstanceOf(ConflictException.class).hasMessageContaining("aún no ha comenzado");
+                .isInstanceOf(ConflictException.class).hasMessage("La competencia aún no ha comenzado: podrás "
+                        + "registrar resoluciones desde su hora de inicio o si el coach la inicia antes");
         verify(repository, never()).existsByMembershipIdAndCompetitionProblemIdAndVerdict(any(), any(), any());
         verify(repository, never()).saveAndFlush(any());
     }
