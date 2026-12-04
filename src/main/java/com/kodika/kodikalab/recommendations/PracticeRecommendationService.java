@@ -164,7 +164,7 @@ public class PracticeRecommendationService {
         Range range = requested;
         if (!requestedRange && reference != null) {
             GoalWindow window = GoalWindow.of(training.goal());
-            range = new Range(reference + window.from, reference + window.to);
+            range = window(reference, training.goal());
             if (criteria.goal() == Goal.PRACTICE && window != GoalWindow.IMPROVE) {
                 notices.add("Ajusté el rango de dificultad a tu objetivo: " + training.goal());
             }
@@ -185,7 +185,19 @@ public class PracticeRecommendationService {
         return new Result(found.defaults(), found.candidates(), notices);
     }
 
-    private static int referenceOf(PractitionerLevel level) {
+    /** Practice range around a reference difficulty; without a known goal it is the "improve my level" one. */
+    static Range window(int reference, String goal) {
+        GoalWindow window = GoalWindow.of(goal);
+        return new Range(reference + window.from, reference + window.to);
+    }
+
+    /** Median rating of what was solved, only when there is enough of it; {@code null} otherwise. */
+    static Integer typicalRatingOf(java.util.stream.Stream<Integer> solved) {
+        List<Integer> ratings = solved.filter(Objects::nonNull).sorted().toList();
+        return ratings.size() < MIN_HISTORY ? null : ratings.get(ratings.size() / 2);
+    }
+
+    static int referenceOf(PractitionerLevel level) {
         return switch (level) {
             case PRINCIPIANTE -> 900;
             case INTERMEDIO -> 1200;
@@ -252,17 +264,15 @@ public class PracticeRecommendationService {
 
         /** Median rating of what was solved, only when there is enough of it. */
         Integer typicalRating() {
-            List<Integer> ratings = accepted.values().stream().map(rating -> rating.orElse(null))
-                    .filter(Objects::nonNull).sorted().toList();
-            return ratings.size() < MIN_HISTORY ? null : ratings.get(ratings.size() / 2);
+            return typicalRatingOf(accepted.values().stream().map(rating -> rating.orElse(null)));
         }
     }
 
-    private record Found(List<Suggestion> defaults, List<Suggestion> candidates) {
+    record Found(List<Suggestion> defaults, List<Suggestion> candidates) {
     }
 
     /** One filtering pass over the open problems, either for some topics or for any of them. */
-    private record Search(List<CodeforcesProblem> open, String historyClaim, Goal goal, Range requested, Range range,
+    record Search(List<CodeforcesProblem> open, String historyClaim, Goal goal, Range requested, Range range,
                           Integer reference, CandidateSampler sampler) {
 
         Found run(List<String> topics, boolean reinforcing, List<String> notices) {

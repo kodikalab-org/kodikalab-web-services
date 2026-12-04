@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.kodika.kodikalab.agent.app.dto.AgentResponse;
@@ -17,6 +18,9 @@ import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse.TopicPerformance;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
+import com.kodika.kodikalab.recommendations.MemberRecommendationService;
+import com.kodika.kodikalab.recommendations.MemberRecommendationService.Option;
+import com.kodika.kodikalab.recommendations.MemberRecommendationService.Outcome;
 import com.kodika.kodikalab.recommendations.ProblemRecommendation;
 import com.kodika.kodikalab.recommendations.ProblemRecommendationService;
 import com.kodika.kodikalab.recommendations.RecommendationCriteria;
@@ -43,8 +47,9 @@ class InsightToolsTests {
     private final TeamTopicReportService reports = mock(TeamTopicReportService.class);
     private final ProblemRecommendationService recommendations = mock(ProblemRecommendationService.class);
     private final TeamPerformanceSummaryService summaries = mock(TeamPerformanceSummaryService.class);
+    private final MemberRecommendationService members = mock(MemberRecommendationService.class);
     private final ToolCallback[] callbacks =
-            ToolCallbacks.from(new InsightTools(currentUser, groups, reports, recommendations, summaries));
+            ToolCallbacks.from(new InsightTools(currentUser, groups, reports, recommendations, summaries, members));
     private final ToolCallback weakTopics = callback("getWeakTopics");
     private final ToolCallback recommend = callback("recommendProblems");
     private final ResponseData data = new ResponseData();
@@ -171,6 +176,85 @@ class InsightToolsTests {
             assertThat(problem.source()).isEqualTo("CODEFORCES");
         });
         assertThat(response.chart()).isNotNull();
+    }
+
+    @Test
+    void recommendationsWithoutAPlatformReportShowTheProblemsAndNoChart() {
+        when(recommendations.recommend(7, RecommendationCriteria.NONE)).thenReturn(new RecommendationResult(null,
+                List.of(new ProblemRecommendation(null, "Shortest path", "https://example.test/p", "Grafos", "1100",
+                        ProblemRecommendation.Source.CODEFORCES, "motivo")),
+                1000, 1300, List.of("no se basan en resultados de la plataforma")));
+
+        String result = call(recommend, "{}", 7);
+
+        assertThat(result).contains("\"status\":\"OK\"").contains("no se basan en resultados de la plataforma");
+        AgentResponse response = data.toResponse("c-1", "insights", "text");
+        assertThat(response.problems()).hasSize(1);
+        assertThat(response.chart()).isNull();
+    }
+
+    @Test
+    void theMemberToolTakesWhatWasSaidButNoIdentity() {
+        assertThat(callback("recommendForMember").getToolDefinition().inputSchema())
+                .contains("memberName", "teamName", "topic", "minDifficulty", "maxDifficulty")
+                .doesNotContain("teamId").doesNotContain("userId").doesNotContain("handle");
+    }
+
+    @Test
+    void problemsForAMemberReachTheScreenAndCanBeChosen() {
+        when(members.recommend("Sergio", null, 7, RecommendationCriteria.NONE)).thenReturn(new Outcome(
+                MemberRecommendationService.Status.FOUND, List.of(), new RecommendationResult(null,
+                List.of(new ProblemRecommendation(null, "Shortest path", "https://example.test/p", "Grafos", "1100",
+                        ProblemRecommendation.Source.CODEFORCES, "motivo")),
+                1000, 1300, List.of("recomiendo según su nivel declarado"))));
+
+        String result = call(callback("recommendForMember"), "{\"memberName\":\"Sergio\"}", 7);
+
+        assertThat(result).contains("\"status\":\"OK\"").contains("C1 | Grafos").contains("nivel declarado")
+                .doesNotContain("https://example.test/p");
+        assertThat(data.toResponse("c-1", "insights", "text").problems()).hasSize(1);
+    }
+
+    @Test
+    void anAmbiguousMemberNameBecomesChoicesWhoseMessagesKeepTheRequest() {
+        when(members.recommend("Sergio", 8, 7, new RecommendationCriteria(1000, 1200, "Grafos"))).thenReturn(
+                new Outcome(MemberRecommendationService.Status.AMBIGUOUS, List.of(
+                        new Option("Sergio Díaz", List.of("Grafos Avanzados")),
+                        new Option("Sergio Pérez", List.of("Grafos Avanzados"))), null));
+
+        String result = call(callback("recommendForMember"), "{\"memberName\":\"Sergio\",\"teamName\":"
+                + "\"Grafos Avanzados\",\"topic\":\"Grafos\",\"minDifficulty\":1000,\"maxDifficulty\":1200}", 7);
+
+        assertThat(result).contains("INSUFFICIENT_DATA").doesNotContain("Pérez").doesNotContain("Díaz");
+        var choices = data.toResponse("c-1", "insights", "text").choices();
+        assertThat(choices.options()).extracting(com.kodika.kodikalab.agent.app.dto.ChoicesInfo.Option::label)
+                .containsExactly("Sergio Díaz", "Sergio Pérez");
+        assertThat(choices.options().getFirst().message()).isEqualTo("Recomiéndame problemas para el integrante "
+                + "«Sergio Díaz» del grupo «Grafos Avanzados», sobre el tema Grafos, con dificultad entre 1000 y 1200");
+        assertThat(choices.options().getFirst().detail()).isEqualTo("Grupo: Grafos Avanzados");
+    }
+
+    @Test
+    void anUnknownMemberIsDeniedWithoutSayingWhetherThePersonExists() {
+        when(members.recommend("Ajeno", null, null, RecommendationCriteria.NONE)).thenReturn(
+                new Outcome(MemberRecommendationService.Status.NOT_FOUND, List.of(), null));
+
+        String result = call(callback("recommendForMember"), "{\"memberName\":\"Ajeno\"}", null);
+
+        assertThat(result).contains("DENIED").contains("integrante activo con ese nombre en tus grupos");
+        assertThat(data.toResponse("c-1", "insights", "text").problems()).isNull();
+    }
+
+    @Test
+    void aPractitionerAndAnUnknownTeamNameNeverReachTheMemberSearch() {
+        String unknownTeam = call(callback("recommendForMember"),
+                "{\"memberName\":\"Sergio\",\"teamName\":\"Equipo ajeno\"}", 7);
+        when(user.getRole()).thenReturn(Role.PRACTICANTE);
+        String practitioner = call(callback("recommendForMember"), "{\"memberName\":\"Sergio\"}", 7);
+
+        assertThat(unknownTeam).contains("NEEDS_TEAM");
+        assertThat(practitioner).contains("DENIED");
+        verifyNoInteractions(members);
     }
 
     @Test

@@ -17,7 +17,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /** Errores de {@link KnowledgeController}: {@code {message, errors, code?}} como el resto de la API. */
-@RestControllerAdvice(assignableTypes = KnowledgeController.class)
+@RestControllerAdvice(assignableTypes = {KnowledgeController.class, BibliographySearchController.class})
 public class KnowledgeExceptionHandler {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ErrorResponse(String message, Map<String, String> errors, String code) {

@@ -13,6 +13,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.kodika.kodikalab.analytics.TeamTopicReportService;
+import com.kodika.kodikalab.analytics.TopicReportDataException;
+import com.kodika.kodikalab.profiles.practitioner.PractitionerProfile;
+import com.kodika.kodikalab.profiles.practitioner.PractitionerProfileService;
+import com.kodika.kodikalab.teams.groupmembership.GroupMembershipService;
+import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
+import com.kodika.kodikalab.teams.groupmembership.dto.GroupMemberData;
+import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
+import com.kodika.kodikalab.teams.studygroup.dto.MyTeamResponse;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse.TopicPerformance;
 import com.kodika.kodikalab.common.exception.BadRequestException;
@@ -48,8 +56,11 @@ class ProblemRecommendationServiceTests {
     private final ProblemService problems = mock(ProblemService.class);
     private final CodeforcesProblemCatalog codeforces = mock(CodeforcesProblemCatalog.class);
     private final TeamSolvedService teamSolved = mock(TeamSolvedService.class);
+    private final StudyGroupService groups = mock(StudyGroupService.class);
+    private final GroupMembershipService memberships = mock(GroupMembershipService.class);
+    private final PractitionerProfileService profiles = mock(PractitionerProfileService.class);
     private final ProblemRecommendationService service = new ProblemRecommendationService(reports, assignments,
-            resolutions, problems, codeforces, teamSolved, CandidateSampler.first());
+            resolutions, problems, codeforces, teamSolved, CandidateSampler.first(), groups, memberships, profiles);
     private final Map<Integer, List<ProblemResponse>> bank = new HashMap<>();
 
     @BeforeEach
@@ -157,7 +168,153 @@ class ProblemRecommendationServiceTests {
         var result = service.recommend(7, new RecommendationCriteria(null, null, "geometry"));
 
         assertThat(result.problems()).isEmpty();
-        assertThat(result.notices()).singleElement().asString().contains("geometry").contains("graphs");
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("geometry") && notice.contains("graphs"));
+    }
+
+    @Test
+    void aTopicTheTeamNeverHadIsStillRecommendedFromCodeforcesThroughItsSynonym() {
+        when(codeforces.problems()).thenReturn(List.of(cf(1, "A", "Polygon", 1100, "geometry"),
+                cf(2, "B", "Too hard", 2500, "geometry"), cf(3, "C", "Assigned one", 1200, "geometry"),
+                cf(4, "D", "Registered", 1150, "geometry"), cf(5, "E", "Solved by team", 1050, "geometry"),
+                cf(6, "F", "Other", 1100, "math")));
+        when(problems.findIdsBySourceCodes(eq(SourcePlatform.CODEFORCES), anyCollection()))
+                .thenReturn(Map.of("3C", 10, "4D", 55));
+        when(teamSolved.solved(7)).thenReturn(new TeamSolvedService.TeamSolved(2, 2, false, false,
+                Map.of("5E", 2)));
+
+        var result = service.recommend(7, new RecommendationCriteria(null, null, "Geometría"));
+
+        assertThat(result.candidates()).extracting(ProblemRecommendation::title)
+                .containsExactly("Polygon", "Registered");
+        assertThat(result.candidates()).extracting(ProblemRecommendation::problemId).containsExactly(null, 55);
+        assertThat(result.candidates()).extracting(ProblemRecommendation::source)
+                .containsExactly(Source.CODEFORCES, Source.CATALOG);
+        assertThat(result.candidates().getFirst().reason()).contains("impórtalo");
+        assertThat(result.candidates().get(1).reason()).doesNotContain("impórtalo");
+        assertThat(result.candidates()).extracting(ProblemRecommendation::topic).containsOnly("Geometría");
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("no tiene actividad")
+                && notice.contains("Geometría"));
+        assertThat(result.minDifficulty()).isEqualTo(1000);
+        assertThat(result.report()).isNotNull();
+    }
+
+    @Test
+    void anUnseenTopicWithCodeforcesDownSaysSoAndInventsNothing() {
+        when(codeforces.problems()).thenThrow(new CodeforcesUnavailableException());
+
+        var result = service.recommend(7, new RecommendationCriteria(null, null, "geometry"));
+
+        assertThat(result.problems()).isEmpty();
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("No se pudo consultar Codeforces"));
+    }
+
+    @Test
+    void aTeamWithoutPlatformHistoryIsServedFromCodeforcesAroundItsMembersRatings() {
+        withoutHistory("assignments");
+        activeMembers(11, 12, 13);
+        rating(11, 1200);
+        rating(12, 1400);
+        rating(13, 0);
+        when(assignments.findAssignedProblemsByTeamId(7)).thenReturn(List.of());
+        when(codeforces.problems()).thenReturn(List.of(cf(1, "A", "Low", 1200, "math"),
+                cf(2, "B", "Fits", 1300, "graphs"), cf(3, "C", "Top", 1600, "dp"),
+                cf(4, "D", "High", 1700, "dp"), cf(5, "E", "Known", 1400, "dp")));
+        when(teamSolved.solved(7)).thenReturn(new TeamSolvedService.TeamSolved(3, 2, false, false,
+                Map.of("5E", 1)));
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        // Median of the two real ratings is 1300.
+        assertThat(result.minDifficulty()).isEqualTo(1300);
+        assertThat(result.maxDifficulty()).isEqualTo(1600);
+        assertThat(result.candidates()).extracting(ProblemRecommendation::title).containsExactly("Fits", "Top");
+        assertThat(result.report()).isNull();
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("no se basan en resultados de la plataforma"));
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("2 de 3"));
+        verify(problems, never()).search(any());
+    }
+
+    @Test
+    void withoutRatingsTheExpectedLevelOfTheTeamIsUsedAndATopicIsHonoured() {
+        withoutHistory("resolutions");
+        activeMembers(11);
+        rating(11, 0);
+        expectedLevel("Intermedio");
+        when(assignments.findAssignedProblemsByTeamId(7)).thenReturn(List.of());
+        when(codeforces.problems()).thenReturn(List.of(cf(1, "A", "Easy graph", 900, "graphs"),
+                cf(2, "B", "Fit graph", 1300, "graphs"), cf(3, "C", "Fit math", 1300, "math")));
+
+        var result = service.recommend(7, new RecommendationCriteria(null, null, "grafos"));
+
+        assertThat(result.minDifficulty()).isEqualTo(1200);
+        assertThat(result.candidates()).extracting(ProblemRecommendation::title).containsExactly("Fit graph");
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("nivel esperado"));
+    }
+
+    @Test
+    void withoutAnyReferenceTheEasiestComeFirstAndARequestedRangeWins() {
+        withoutHistory("members");
+        expectedLevel(null);
+        when(assignments.findAssignedProblemsByTeamId(7)).thenReturn(List.of());
+        when(codeforces.problems()).thenReturn(List.of(cf(1, "A", "Hard", 2000, "dp"), cf(2, "B", "Easy", 800, "dp")));
+
+        assertThat(service.recommend(7, RecommendationCriteria.NONE).candidates())
+                .extracting(ProblemRecommendation::title).containsExactly("Easy", "Hard");
+        assertThat(service.recommend(7, new RecommendationCriteria(1900, 2100, null)).candidates())
+                .extracting(ProblemRecommendation::title).containsExactly("Hard");
+    }
+
+    @Test
+    void aTeamWithoutHistoryAndCodeforcesDownGetsNothingAndSaysWhy() {
+        withoutHistory("assignments");
+        expectedLevel("Avanzado");
+        when(codeforces.problems()).thenThrow(new CodeforcesUnavailableException());
+
+        var result = service.recommend(7, RecommendationCriteria.NONE);
+
+        assertThat(result.problems()).isEmpty();
+        assertThat(result.notices()).anyMatch(notice -> notice.contains("No se pudo consultar Codeforces"));
+    }
+
+    @Test
+    void brokenDataIsNotMistakenForAMissingHistory() {
+        withoutHistory("topics");
+
+        assertThatThrownBy(() -> service.recommend(7, RecommendationCriteria.NONE))
+                .isInstanceOf(TopicReportDataException.class);
+        verifyNoInteractions(codeforces, teamSolved);
+    }
+
+    @Test
+    void aTeamThatIsNotTheCoachsNeverFallsBackToCodeforces() {
+        withoutHistory("assignments");
+        when(groups.findMyTeams()).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.recommend(7, RecommendationCriteria.NONE))
+                .isInstanceOf(TopicReportDataException.class);
+        verifyNoInteractions(codeforces, teamSolved, memberships);
+    }
+
+    private void withoutHistory(String field) {
+        when(reports.getReport(7)).thenThrow(new TopicReportDataException("sin datos", Map.of(field, "falta")));
+        expectedLevel("Intermedio");
+    }
+
+    private void expectedLevel(String level) {
+        when(groups.findMyTeams()).thenReturn(List.of(new MyTeamResponse(7, "Equipo", null, level, null, null, null,
+                null, null, 3L, 0L, null)));
+    }
+
+    private void activeMembers(int... users) {
+        when(memberships.findMembersByTeamId(7)).thenReturn(java.util.Arrays.stream(users)
+                .mapToObj(user -> new GroupMemberData(user, 7, user, "Usuario " + user, MembershipStatus.ACTIVO))
+                .toList());
+    }
+
+    private void rating(int user, int rating) {
+        var profile = new PractitionerProfile();
+        profile.setCodeforcesRating(rating);
+        when(profiles.requirePractitionerProfile(user)).thenReturn(profile);
     }
 
     @Test
