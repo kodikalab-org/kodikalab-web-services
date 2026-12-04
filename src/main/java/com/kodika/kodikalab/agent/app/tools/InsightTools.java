@@ -119,7 +119,10 @@ public class InsightTools {
             return new ToolOutcome(Status.INSUFFICIENT_DATA, "No hay problemas que recomendar con sustento",
                     result.notices());
         }
-        chart(result.report(), data);
+        // Without platform results there is no report, and so nothing to chart.
+        if (result.report() != null) {
+            chart(result.report(), data);
+        }
         List<String> details = new ArrayList<>(CandidateSelection.offer(data,
                 result.problems().stream().map(InsightTools::card).toList(),
                 result.candidates().stream().map(InsightTools::card).toList()));

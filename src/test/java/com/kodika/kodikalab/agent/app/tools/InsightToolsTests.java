@@ -174,6 +174,21 @@ class InsightToolsTests {
     }
 
     @Test
+    void recommendationsWithoutAPlatformReportShowTheProblemsAndNoChart() {
+        when(recommendations.recommend(7, RecommendationCriteria.NONE)).thenReturn(new RecommendationResult(null,
+                List.of(new ProblemRecommendation(null, "Shortest path", "https://example.test/p", "Grafos", "1100",
+                        ProblemRecommendation.Source.CODEFORCES, "motivo")),
+                1000, 1300, List.of("no se basan en resultados de la plataforma")));
+
+        String result = call(recommend, "{}", 7);
+
+        assertThat(result).contains("\"status\":\"OK\"").contains("no se basan en resultados de la plataforma");
+        AgentResponse response = data.toResponse("c-1", "insights", "text");
+        assertThat(response.problems()).hasSize(1);
+        assertThat(response.chart()).isNull();
+    }
+
+    @Test
     void theSelectionSchemaOnlyTakesCandidateKeysAndReasons() {
         assertThat(callback("selectProblems").getToolDefinition().inputSchema())
                 .contains("selections", "key", "reason")
