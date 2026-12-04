@@ -10,7 +10,7 @@ el estado de cada pieza está en la sección 7. Los recursos académicos tienen 
 - Base: `/api/agent`. Todos los endpoints requieren `Authorization: Bearer <JWT>`.
 - La identidad y el rol salen del token. Ningún cuerpo ni parámetro acepta el id del usuario.
 - Cada usuario accede solo a sus conversaciones. Una conversación ajena responde `404`.
-- Idioma: `Accept-Language` con `es-419` (por defecto) o `en-US`.
+- Idioma: el asistente responde en español latinoamericano, salvo que el mensaje de la persona esté escrito en otro idioma. `Accept-Language` no lo cambia.
 - Errores: el mismo cuerpo que el resto de la API, `{"message": "...", "errors": {}}`.
 
 ## 2. Endpoints

@@ -127,17 +127,36 @@ class CodeforcesSyncTests {
     @Test
     void aScheduledCompetitionCannotBeVerified() {
         competition.setStatus(CompetitionStatus.PROGRAMADA);
-        assertThatThrownBy(() -> service.codeforcesTarget(1, 50)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.codeforcesTarget(1, 50)).isInstanceOf(ConflictException.class)
+                .hasMessage("La competencia aún no ha comenzado: podrás verificar tus envíos desde su hora de inicio");
     }
 
     @Test
-    void aFinishedCompetitionCannotBeVerifiedNorImported() {
+    void aFinishedCompetitionImportsOnlyTheSubmissionsMadeBetweenStartAndEnd() {
         competition.setStatus(CompetitionStatus.FINALIZADA);
+        competition.setEndsAt(START.plusMinutes(300));
 
-        assertThatThrownBy(() -> service.codeforcesTarget(1, 50))
-                .isInstanceOf(ConflictException.class).hasMessageContaining("ya finalizó");
+        assertThat(service.codeforcesTarget(1, 50).since()).isEqualTo(START);
+        var result = service.saveCodeforcesSubmissions(1, 50, List.of(
+                submission(1, -1, "OK", 65),
+                submission(2, 120, "OK", 65),
+                submission(3, 301, "OK", 65)));
+
+        assertThat(result.found()).isEqualTo(1);
+        assertThat(result.imported()).isEqualTo(1);
+        assertThat(stored).extracting(ProblemResolution::getExternalSubmissionId).containsExactly(2L);
+        assertThat(stored.get(0).getSubmittedAt()).isEqualTo(START.plusMinutes(120));
+    }
+
+    @Test
+    void aLockedFinishedContestStillCannotBeVerified() {
+        competition.setStatus(CompetitionStatus.FINALIZADA);
+        competition.setEndsAt(START.plusMinutes(300));
+        org.mockito.Mockito.doThrow(new ContestKeyRequiredException()).when(access).requireAccess(
+                org.mockito.ArgumentMatchers.<Competition>any(), org.mockito.ArgumentMatchers.any());
+
         assertThatThrownBy(() -> service.saveCodeforcesSubmissions(1, 50, List.of(submission(1, 10, "OK", 65))))
-                .isInstanceOf(ConflictException.class).hasMessageContaining("ya finalizó");
+                .isInstanceOf(ContestKeyRequiredException.class);
         assertThat(stored).isEmpty();
     }
 

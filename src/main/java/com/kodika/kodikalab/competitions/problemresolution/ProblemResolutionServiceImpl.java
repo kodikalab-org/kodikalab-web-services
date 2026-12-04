@@ -91,7 +91,8 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         validateRequest(request);
         if (assignment.getCompetition().getStatus() == CompetitionStatus.PROGRAMADA) {
             throw new ConflictException(
-                    "La competencia aún no ha comenzado: el coach debe iniciarla antes de registrar resoluciones");
+                    "La competencia aún no ha comenzado: podrás registrar resoluciones desde su hora de inicio "
+                            + "o si el coach la inicia antes");
         }
         if (assignment.getCompetition().getStatus() == CompetitionStatus.FINALIZADA) {
             throw new ConflictException("La competencia ya finalizó: no se pueden registrar más resoluciones");
@@ -192,11 +193,9 @@ public class ProblemResolutionServiceImpl implements ProblemResolutionService {
         Competition competition = eligibility.assignment().getCompetition();
         if (competition.getStatus() == CompetitionStatus.PROGRAMADA) {
             throw new ConflictException(
-                    "La competencia aún no ha comenzado: el coach debe iniciarla antes de verificar envíos");
+                    "La competencia aún no ha comenzado: podrás verificar tus envíos desde su hora de inicio");
         }
-        if (competition.getStatus() == CompetitionStatus.FINALIZADA) {
-            throw new ConflictException("La competencia ya finalizó: no se pueden verificar más envíos");
-        }
+        // Una competencia FINALIZADA se sigue verificando: solo se importa lo enviado entre su inicio y su fin.
         var problem = eligibility.assignment().getProblem();
         if (problem.getSourcePlatform() != SourcePlatform.CODEFORCES) {
             throw new ConflictException("Solo los problemas de Codeforces se pueden verificar");
