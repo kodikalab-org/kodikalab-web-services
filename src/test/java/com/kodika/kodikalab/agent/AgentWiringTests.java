@@ -37,7 +37,7 @@ class AgentWiringTests {
         try (var context = new AnnotationConfigApplicationContext()) {
             for (Class<?> service : List.of(CurrentUserResolver.class, StudyGroupService.class,
                     TeamTopicReportService.class, com.kodika.kodikalab.analytics.TeamPerformanceSummaryService.class,
-                    TopicProgressService.class, ProblemRecommendationService.class,
+                    TopicProgressService.class, ProblemRecommendationService.class, com.kodika.kodikalab.recommendations.MemberRecommendationService.class,
                     PractitionerProfileService.class, CodeforcesProblemCatalog.class, CodeforcesClient.class,
                     com.kodika.kodikalab.teams.groupmembership.GroupMembershipService.class,
                     KnowledgeSearchService.class)) {

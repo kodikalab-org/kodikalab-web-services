@@ -1,9 +1,11 @@
 package com.kodika.kodikalab.recommendations;
 
 import com.kodika.kodikalab.analytics.TeamTopicReportService;
+import com.kodika.kodikalab.analytics.TopicReportDataException;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse;
 import com.kodika.kodikalab.analytics.dto.TeamTopicReportResponse.TopicPerformance;
 import com.kodika.kodikalab.common.exception.BadRequestException;
+import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblemService;
 import com.kodika.kodikalab.competitions.competitionproblem.dto.TeamAssignedProblem;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolutionService;
@@ -16,9 +18,15 @@ import com.kodika.kodikalab.problems.problem.dto.ProblemPageResponse;
 import com.kodika.kodikalab.problems.problem.dto.ProblemResponse;
 import com.kodika.kodikalab.problems.problem.dto.ProblemSearch;
 import com.kodika.kodikalab.problems.problem.dto.ProblemSummary;
+import com.kodika.kodikalab.profiles.practitioner.PractitionerLevel;
+import com.kodika.kodikalab.profiles.practitioner.PractitionerProfileService;
 import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesProblem;
 import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesUnavailableException;
 import com.kodika.kodikalab.recommendations.ProblemRecommendation.Source;
+import com.kodika.kodikalab.teams.groupmembership.GroupMembershipService;
+import com.kodika.kodikalab.teams.groupmembership.MembershipStatus;
+import com.kodika.kodikalab.teams.studygroup.StudyGroupService;
+import com.kodika.kodikalab.teams.studygroup.dto.MyTeamResponse;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -26,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -33,7 +42,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * US-16: propone problemas para los temas con menor cobertura de un equipo. El permiso y la suficiencia de datos los
- * comprueba {@link TeamTopicReportService}, que se consulta primero.
+ * comprueba {@link TeamTopicReportService}, que se consulta primero. Cuando la plataforma todavía no tiene resultados
+ * del equipo, o no tiene actividad en el tema pedido, las propuestas salen de Codeforces y los avisos lo dicen.
  * <p>
  * No es transaccional a propósito: no debe retener una conexión mientras se descarga el problemset de Codeforces.
  */
@@ -47,11 +57,15 @@ public class ProblemRecommendationService {
     static final int STRETCH = 300;
     private static final int PAGE_SIZE = 100;
     private static final int MAX_PAGES = 10;
+    /** Report errors that only mean the platform has no results of the team yet; any other one is a data problem. */
+    private static final Set<String> NO_HISTORY = Set.of("members", "assignments", "resolutions");
     /** Sin tope de dificultad, los candidatos salen de este múltiplo de lo pedido entre los más fáciles. */
     private static final int OPEN_POOL = 3;
     /** Candidatos de Codeforces que se contrastan con el catálogo por tema. */
     private static final int CODEFORCES_CANDIDATES = 100;
     private static final int MAX_RATING = 10_000;
+    private static final String EXCLUDED_SOLVED =
+            "Dejé fuera problemas que ya resolvió la mitad o más de los integrantes revisados";
 
     private final TeamTopicReportService reportService;
     private final CompetitionProblemService assignmentService;
@@ -60,12 +74,18 @@ public class ProblemRecommendationService {
     private final CodeforcesProblemCatalog codeforcesCatalog;
     private final TeamSolvedService teamSolvedService;
     private final CandidateSampler sampler;
+    private final StudyGroupService groupService;
+    private final GroupMembershipService membershipService;
+    private final PractitionerProfileService profiles;
+    private final CodeforcesSuggestions suggestions;
 
     public ProblemRecommendationService(TeamTopicReportService reportService,
                                         CompetitionProblemService assignmentService,
                                         ProblemResolutionService resolutionService, ProblemService problemService,
                                         CodeforcesProblemCatalog codeforcesCatalog,
-                                        TeamSolvedService teamSolvedService, CandidateSampler sampler) {
+                                        TeamSolvedService teamSolvedService, CandidateSampler sampler,
+                                        StudyGroupService groupService, GroupMembershipService membershipService,
+                                        PractitionerProfileService profiles) {
         this.reportService = reportService;
         this.assignmentService = assignmentService;
         this.resolutionService = resolutionService;
@@ -73,19 +93,30 @@ public class ProblemRecommendationService {
         this.codeforcesCatalog = codeforcesCatalog;
         this.teamSolvedService = teamSolvedService;
         this.sampler = sampler;
+        this.groupService = groupService;
+        this.membershipService = membershipService;
+        this.profiles = profiles;
+        this.suggestions = new CodeforcesSuggestions(codeforcesCatalog, problemService, sampler);
     }
 
     public RecommendationResult recommend(Integer teamId, RecommendationCriteria criteria) {
-        TeamTopicReportResponse report = reportService.getReport(teamId);
+        TeamTopicReportResponse report;
+        try {
+            report = reportService.getReport(teamId);
+        } catch (TopicReportDataException exception) {
+            return withoutHistory(teamId, criteria, exception);
+        }
         validate(criteria.minDifficulty(), criteria.maxDifficulty());
         List<String> notices = new ArrayList<>();
-        List<TopicPerformance> topics = priorities(report, criteria.topic(), notices);
+        List<TopicPerformance> topics = priorities(report, criteria.topic());
         if (topics.isEmpty()) {
-            return new RecommendationResult(report, List.of(), null, null, notices);
+            if (criteria.topic() == null || criteria.topic().isBlank()) {
+                return new RecommendationResult(report, List.of(), null, null, notices);
+            }
+            return unseenTopic(report, teamId, criteria);
         }
         Range range = range(teamId, criteria);
-        Set<Integer> assigned = assignmentService.findAssignedProblemsByTeamId(teamId).stream()
-                .map(TeamAssignedProblem::problemId).collect(Collectors.toSet());
+        Set<Integer> assigned = assigned(teamId);
         TeamHistory team = new TeamHistory(teamSolvedService.solved(teamId));
         Codeforces codeforces = new Codeforces();
         Set<String> proposed = new HashSet<>();
@@ -116,10 +147,121 @@ public class ProblemRecommendationService {
                     + range.describe());
         }
         if (team.excludedAny) {
-            notices.add("Dejé fuera problemas que ya resolvió la mitad o más de los integrantes revisados");
+            notices.add(EXCLUDED_SOLVED);
         }
         notices.addAll(team.solved.notices());
         return new RecommendationResult(report, result, range.min(), range.max(), notices, candidates);
+    }
+
+    /** The report could not be built, so ownership is checked again here before anything of the team is read. */
+    private RecommendationResult withoutHistory(Integer teamId, RecommendationCriteria criteria,
+                                                TopicReportDataException cause) {
+        if (cause.getErrors().isEmpty() || !NO_HISTORY.containsAll(cause.getErrors().keySet())) {
+            throw cause;
+        }
+        MyTeamResponse team = ownTeam(teamId).orElseThrow(() -> cause);
+        validate(criteria.minDifficulty(), criteria.maxDifficulty());
+        List<String> notices = new ArrayList<>();
+        notices.add("El equipo todavía no tiene resultados suficientes en KodikaLab: estas propuestas salen de "
+                + "Codeforces y no se basan en resultados de la plataforma ni señalan temas débiles");
+        Range requested = new Range(criteria.minDifficulty(), criteria.maxDifficulty());
+        Range range = requested(criteria) ? requested : teamLevel(team, notices);
+        return fromCodeforces(null, teamId, criteria.topic(), requested, range, notices);
+    }
+
+    private RecommendationResult unseenTopic(TeamTopicReportResponse report, Integer teamId,
+                                             RecommendationCriteria criteria) {
+        List<String> notices = new ArrayList<>();
+        notices.add("El equipo no tiene actividad en el tema \"" + criteria.topic().strip() + "\": las propuestas "
+                + "salen de Codeforces, sin datos de la plataforma sobre ese tema. Temas disponibles: "
+                + report.topics().stream().map(TopicPerformance::topicName).collect(Collectors.joining(", ")));
+        Range requested = new Range(criteria.minDifficulty(), criteria.maxDifficulty());
+        Range range = range(teamId, criteria);
+        if (!requested(criteria) && range.min() == null) {
+            range = ownTeam(teamId).map(team -> teamLevel(team, notices)).orElse(range);
+        }
+        return fromCodeforces(report, teamId, criteria.topic(), requested, range, notices);
+    }
+
+    private RecommendationResult fromCodeforces(TeamTopicReportResponse report, Integer teamId, String topic,
+                                                Range requested, Range range, List<String> notices) {
+        var problemset = suggestions.problemset();
+        if (problemset.isEmpty()) {
+            notices.add(CodeforcesSuggestions.UNAVAILABLE);
+            return new RecommendationResult(report, List.of(), range.min(), range.max(), notices);
+        }
+        TeamSolvedService.TeamSolved solved = teamSolvedService.solved(teamId);
+        var query = new CodeforcesSuggestions.Query(topic, requested, range, solved, assigned(teamId));
+        var found = suggestions.suggest(problemset.get(), query, notices);
+        if (found.excludedSolved()) {
+            notices.add(EXCLUDED_SOLVED);
+        }
+        notices.addAll(solved.notices());
+        return new RecommendationResult(report, found.problems(), range.min(), range.max(), notices,
+                found.candidates());
+    }
+
+    /** Real ratings of the active members win; otherwise the level the group expects; otherwise no range. */
+    private Range teamLevel(MyTeamResponse team, List<String> notices) {
+        List<Integer> ratings = membershipService.findMembersByTeamId(team.groupId()).stream()
+                .filter(member -> member.status() == MembershipStatus.ACTIVO)
+                .map(member -> storedRating(member.userId())).filter(Objects::nonNull).sorted().toList();
+        if (!ratings.isEmpty()) {
+            notices.add("Calculé la dificultad con el rating de Codeforces de " + ratings.size()
+                    + (ratings.size() == 1 ? " integrante activo" : " integrantes activos"));
+            return PracticeRecommendationService.window(median(ratings), null);
+        }
+        PractitionerLevel level = level(team.expectedLevel());
+        if (level != null) {
+            notices.add("Ningún integrante activo tiene rating de Codeforces: usé el nivel esperado del equipo ("
+                    + level + ")");
+            return PracticeRecommendationService.window(PracticeRecommendationService.referenceOf(level), null);
+        }
+        notices.add("No tengo ratings ni un nivel esperado reconocible del equipo: las propuestas van de menor a "
+                + "mayor dificultad");
+        return new Range(null, null);
+    }
+
+    private Integer storedRating(Integer userId) {
+        try {
+            // 0 is the column default for someone without a verified rating.
+            Integer rating = profiles.requirePractitionerProfile(userId).getCodeforcesRating();
+            return rating == null || rating <= 0 ? null : rating;
+        } catch (NotFoundException missing) {
+            return null;
+        }
+    }
+
+    private static PractitionerLevel level(String expected) {
+        if (expected == null || expected.isBlank()) {
+            return null;
+        }
+        String text = CodeforcesTopicTags.fold(expected);
+        if (text.contains("principiante") || text.contains("basico")) {
+            return PractitionerLevel.PRINCIPIANTE;
+        }
+        if (text.contains("intermedio")) {
+            return PractitionerLevel.INTERMEDIO;
+        }
+        return text.contains("avanzado") ? PractitionerLevel.AVANZADO : null;
+    }
+
+    private Optional<MyTeamResponse> ownTeam(Integer teamId) {
+        return groupService.findMyTeams().stream().filter(team -> team.groupId().equals(teamId)).findFirst();
+    }
+
+    private Set<Integer> assigned(Integer teamId) {
+        return assignmentService.findAssignedProblemsByTeamId(teamId).stream()
+                .map(TeamAssignedProblem::problemId).collect(Collectors.toSet());
+    }
+
+    private static boolean requested(RecommendationCriteria criteria) {
+        return criteria.minDifficulty() != null || criteria.maxDifficulty() != null;
+    }
+
+    private static int median(List<Integer> ordered) {
+        int middle = ordered.size() / 2;
+        return ordered.size() % 2 == 1 ? ordered.get(middle) : (ordered.get(middle - 1) + ordered.get(middle)) / 2;
     }
 
     /** Las propuestas por defecto salen del catálogo y Codeforces solo completa las que falten. */
@@ -147,22 +289,16 @@ public class ProblemRecommendationService {
         }
     }
 
-    private static List<TopicPerformance> priorities(TeamTopicReportResponse report, String wanted,
-                                                     List<String> notices) {
+    private static List<TopicPerformance> priorities(TeamTopicReportResponse report, String wanted) {
         if (wanted == null || wanted.isBlank()) {
             return report.topics().stream().filter(TopicPerformance::lowestCoverage).limit(MAX_TOPICS).toList();
         }
-        List<TopicPerformance> named = report.topics().stream()
+        return report.topics().stream()
                 // Same synonyms as the practitioner path: "Greedy" finds a catalog topic named "Voraces" and back.
                 .filter(topic -> CodeforcesTopicTags.fold(topic.topicName()).equals(CodeforcesTopicTags.fold(wanted))
                         || CodeforcesTopicTags.matches(topic.topicName(), List.of(wanted))
                         || CodeforcesTopicTags.matches(wanted, List.of(topic.topicName())))
                 .limit(1).toList();
-        if (named.isEmpty()) {
-            notices.add("El equipo no tiene actividad en el tema \"" + wanted.strip() + "\". Temas disponibles: "
-                    + report.topics().stream().map(TopicPerformance::topicName).collect(Collectors.joining(", ")));
-        }
-        return named;
     }
 
     /** A requested range wins; otherwise it starts at the median rating of what the team solved. */
@@ -179,9 +315,7 @@ public class ProblemRecommendationService {
         if (ratings.isEmpty()) {
             return new Range(null, null);
         }
-        int middle = ratings.size() / 2;
-        int median = ratings.size() % 2 == 1 ? ratings.get(middle)
-                : (ratings.get(middle - 1) + ratings.get(middle)) / 2;
+        int median = median(ratings);
         return new Range(median, median + STRETCH);
     }
 

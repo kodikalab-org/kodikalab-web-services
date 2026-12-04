@@ -26,7 +26,9 @@ public class AgentCatalog {
     public AgentDefinition insightsAgent(InsightTools tools) {
         return new AgentDefinition("insights",
                 "Rendimiento de un equipo: resumen de desempeño y de preparación del grupo antes de una competencia, "
-                        + "temas débiles, recomendación de problemas para practicar o asignar y temas por reforzar.",
+                        + "temas débiles, temas por reforzar y recomendación de problemas para practicar o asignar, "
+                        + "para un grupo (de cualquier tema) o para un integrante nombrado, como \"qué le recomiendo "
+                        + "a Sergio\".",
                 Set.of(Role.COACH), false, List.of(tools));
     }
 

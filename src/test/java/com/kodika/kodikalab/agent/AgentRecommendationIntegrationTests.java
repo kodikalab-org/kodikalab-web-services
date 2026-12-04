@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.kodika.kodikalab.problems.codeforces.CodeforcesProblemCatalog;
+import com.kodika.kodikalab.profiles.practitioner.integration.CodeforcesProblem;
 import com.kodika.kodikalab.support.Bearer;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -148,6 +149,47 @@ class AgentRecommendationIntegrationTests {
                 .andExpect(jsonPath("$.problems").doesNotExist())
                 .andExpect(jsonPath("$.chart").doesNotExist());
         assertThat(modelCalls.get()).isEqualTo(3);
+    }
+
+    @Test
+    void aTeamWithoutResultsStillGetsCodeforcesProblemsAtItsExpectedLevel() throws Exception {
+        jdbc.update("UPDATE grupo_estudio SET nivel_esperado = 'Intermedio' WHERE id = ?", teamId);
+        jdbc.update("UPDATE competencia SET estado = 'PROGRAMADA' WHERE grupo_id = ?", teamId);
+        jdbc.update("DELETE FROM resolucion_problema WHERE competencia_problema_id IN (SELECT cp.id FROM "
+                + "competencia_problema cp JOIN competencia c ON c.id = cp.competencia_id WHERE c.grupo_id = ?)", teamId);
+        when(codeforces.problems()).thenReturn(List.of(new CodeforcesProblem(999001, "A", "Fresh one", 1300,
+                List.of("graphs"))));
+
+        chat(login(coachEmail), teamId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.problems[0].title").value("Fresh one"))
+                .andExpect(jsonPath("$.problems[0].source").value("CODEFORCES"))
+                .andExpect(jsonPath("$.chart").doesNotExist());
+    }
+
+    @Test
+    void aCoachGetsProblemsForTheirOwnMemberAndAnotherCoachGetsNothing() throws Exception {
+        when(codeforces.problems()).thenReturn(List.of(new CodeforcesProblem(999002, "A", "For one", 900,
+                List.of("graphs"))));
+        String intruder = email();
+        coach(intruder);
+
+        askForMember(login(coachEmail)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.problems[0].title").value("For one"));
+        modelCalls.set(0);
+        askForMember(login(intruder)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.problems").doesNotExist())
+                .andExpect(jsonPath("$.choices").doesNotExist());
+    }
+
+    private ResultActions askForMember(String token) throws Exception {
+        when(model.call(any(Prompt.class))).thenAnswer(invocation -> switch (modelCalls.incrementAndGet()) {
+            case 1 -> answer(new AssistantMessage("{\"agent\":\"insights\"}"));
+            case 2 -> answer(AssistantMessage.builder().content("").toolCalls(List.of(new AssistantMessage.ToolCall(
+                    "call-1", "function", "recommendForMember", "{\"memberName\":\"Usuario Prueba\"}"))).build());
+            default -> answer(new AssistantMessage("Listo"));
+        });
+        return mvc.perform(post("/api/agent/chat").contextPath("/api").with(Bearer.of(token))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"qué le recomiendo a Usuario\"}"));
     }
 
     @Test
