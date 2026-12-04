@@ -143,6 +143,12 @@ class ErdSchemaIntegrationTests {
         ERD.put("competencia_acceso", List.of(
                 col("id", INT, null, NOT_NULL), col("competencia_id", INT, null, NOT_NULL),
                 col("usuario_id", INT, null, NOT_NULL), col("concedido_en", TIMESTAMPTZ, null, NOT_NULL)));
+        // Extensión aprobada: bibliografía adicional de un problema asignado (migracion_bibliografia_problema.sql).
+        ERD.put("bibliografia_problema", List.of(
+                col("id", INT, null, NOT_NULL), col("competencia_problema_id", INT, null, NOT_NULL),
+                col("titulo", VARCHAR, 200, NOT_NULL), col("enlace", VARCHAR, 500, NOT_NULL),
+                col("documento_id", UUID_TYPE, null, NULL), col("creado_por", INT, null, NOT_NULL),
+                col("creado_en", TIMESTAMPTZ, null, NOT_NULL)));
         // Extensión aprobada: tabla de Spring AI PgVectorStore (id uuid, content, metadata json, embedding vector(512)).
         ERD.put("fragmento_conocimiento", List.of(
                 col("id", UUID_TYPE, null, NOT_NULL, "uuid_generate_v4"), col("content", "text", null, NULL),
@@ -177,7 +183,9 @@ class ErdSchemaIntegrationTests {
             "conversacion_agente.usuario_id -> usuario.id",
             "mensaje_agente.conversacion_id -> conversacion_agente.id",
             "competencia_acceso.competencia_id -> competencia.id",
-            "competencia_acceso.usuario_id -> usuario.id");
+            "competencia_acceso.usuario_id -> usuario.id",
+            "bibliografia_problema.competencia_problema_id -> competencia_problema.id",
+            "bibliografia_problema.creado_por -> usuario.id");
 
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(System.getenv("ERD_TEST_DB_URL"),
@@ -266,7 +274,8 @@ class ErdSchemaIntegrationTests {
         assertThat(primaryKey("ranking_equipo_actual")).containsExactly("grupo_id");
         for (String table : List.of("grupo_estudio", "practicante_grupo", "competencia", "competencia_problema",
                 "problema", "resolucion_problema", "material", "tema", "resultado_oficial_competencia",
-                "conversacion_agente", "mensaje_agente", "competencia_acceso")) {
+                "conversacion_agente", "mensaje_agente", "competencia_acceso",
+                "bibliografia_problema")) {
             assertThat(primaryKey(table)).as("PK de %s", table).containsExactly("id");
         }
     }
@@ -291,7 +300,8 @@ class ErdSchemaIntegrationTests {
                 "tema(nombre)",
                 "categoria(idgrupo)",
                 "resultado_oficial_competencia(competencia_id)",
-                "competencia_acceso(competencia_id,usuario_id)");
+                "competencia_acceso(competencia_id,usuario_id)",
+                "bibliografia_problema(competencia_problema_id,enlace)");
     }
 
     private List<String> primaryKey(String table) {

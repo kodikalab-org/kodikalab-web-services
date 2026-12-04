@@ -117,6 +117,7 @@ Todas las tablas visibles del ERD tienen entidad JPA. `usuario`, `coach` y `prac
 | `Categoria` | `competitions` | 1:1 con `grupo_estudio`; engloba únicamente al grupo |
 | `ranking_equipo_actual` | `analytics` | Extensión aprobada US-11: último ranking válido; PK y FK a `grupo_estudio` |
 | `resultado_oficial_competencia` | `competitions` | Extensión aprobada US-13: resultado oficial; 1:1 con `competencia` |
+| `bibliografia_problema` | `competitions` | Extensión aprobada (US-20): enlaces de apoyo de un problema asignado; UNIQUE(`competencia_problema_id`, `enlace`); script `migracion_bibliografia_problema.sql` |
 | `competencia_acceso` | `competitions` | Extensión aprobada: acceso concedido a una competencia `PRIVADO_PASS` tras validar su clave; UNIQUE(`competencia_id`, `usuario_id`); script `migracion_acceso_concurso.sql` |
 | `fragmento_conocimiento` | `knowledge` | Extensión aprobada: única tabla del conocimiento del asistente (preguntas frecuentes y recursos académicos en PDF), administrada por Spring AI `PgVectorStore`, sin FK ni entidad JPA. Columnas fijas de PgVectorStore: `id uuid`, `content text`, `metadata json`, `embedding vector(512)` con índice HNSW de coseno; el `metadata` guarda `type` (`FAQ`/`RECURSO`), `documentId`, `title`, `source`, `topics`, `topicLabels`, `difficulty` (`PRINCIPIANTE`/`INTERMEDIO`/`AVANZADO`), `page`, `chunkIndex`, `uploadedBy`, `uploadedByName`, `contentHash` y `createdAt`; script `migracion_conocimiento_rag.sql` (en desarrollo y pruebas la crea PgVectorStore) |
 

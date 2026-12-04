@@ -100,6 +100,15 @@ public class KnowledgeSearchService {
                 .toList();
     }
 
+    /** Fragmentos cuyo texto menciona lo buscado (texto de PostgreSQL, sin similitud), uno por documento. */
+    List<KnowledgeHit> mentions(String query, KnowledgeFilter filter, int limit) {
+        Map<String, KnowledgeHit> best = new LinkedHashMap<>();
+        for (KnowledgeHit hit : repository.textSearch(query, filter, limit * 4)) {
+            best.merge(hit.documentId(), hit, (a, b) -> a.score() >= b.score() ? a : b);
+        }
+        return best.values().stream().limit(limit).toList();
+    }
+
     private List<ResourceResult> browse(List<String> keys, List<DifficultyLevel> levels, int limit) {
         List<ResourceResult> results = new ArrayList<>();
         for (StoredDocument document : repository.listDocuments(KnowledgeType.RECURSO)) {
