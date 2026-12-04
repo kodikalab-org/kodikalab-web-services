@@ -124,7 +124,8 @@ class OficialErdFileTests {
             String name = table.get("name").asString();
             if (name.equals("ranking_equipo_actual") || name.equals("resultado_oficial_competencia")
                     || name.equals("conversacion_agente") || name.equals("mensaje_agente")
-                    || name.equals("competencia_acceso") || name.equals("fragmento_conocimiento")) {
+                    || name.equals("competencia_acceso") || name.equals("fragmento_conocimiento")
+                    || name.equals("bibliografia_problema")) {
                 assertThat(table.get("comment").asString()).as("comentario de %s", name).startsWith("Extensión aprobada");
             }
         }

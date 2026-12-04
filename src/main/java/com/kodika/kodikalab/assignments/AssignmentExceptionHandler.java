@@ -6,6 +6,7 @@ import com.kodika.kodikalab.common.exception.FieldValidationException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.common.exception.UnauthorizedException;
+import com.kodika.kodikalab.knowledge.KnowledgeUnavailableException;
 import java.util.Map;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -18,7 +19,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /** Errores de {@link AssignmentController} y {@link CompetitionStandingsController} con el formato {@code { "message": "...", "errors": {} }}. */
-@RestControllerAdvice(assignableTypes = {AssignmentController.class, CompetitionStandingsController.class})
+@RestControllerAdvice(assignableTypes = {AssignmentController.class, CompetitionStandingsController.class,
+        BibliographyController.class})
 public class AssignmentExceptionHandler {
     public record ErrorResponse(String message, Map<String, String> errors) {
     }
@@ -68,6 +70,11 @@ public class AssignmentExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ErrorResponse> conflict(ConflictException exception) {
         return error(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler(KnowledgeUnavailableException.class)
+    public ResponseEntity<ErrorResponse> libraryUnavailable(KnowledgeUnavailableException exception) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "La biblioteca no está disponible; puede intentarlo nuevamente");
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

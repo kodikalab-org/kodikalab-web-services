@@ -1511,3 +1511,43 @@ Respuesta `200 OK`:
 - Umbrales (constantes públicas de `TeamPerformanceSummaryService`): al menos 2 competencias finalizadas y 5 problemas asignados distintos para valorar la preparación global; al menos 3 problemas de un tema para confirmar su fortaleza o debilidad; un tema es fortaleza con cobertura de 70 % o más y por reforzar con menos de 50 %, y entre ambos valores no se concluye nada. Un tema con menos de 3 problemas nunca aparece en `strengths` ni en `toReinforce`: solo en `needsEvidence`, como «posible fortaleza» o «posible tema por reforzar» con poca evidencia. Bajo un umbral global, la observación va a `needsEvidence` en lugar de `confirmed`, y el estado es `LIMITED_ACTIVITY`.
 - Si el reporte por tema no puede calcularse (por ejemplo, problemas sin tema), se muestran los demás datos, no se inventan fortalezas ni temas por reforzar y se explica en `unavailable`.
 - Errores: `{ "message": "...", "errors": {} }` con `400` (id no válido), `401`, `403`, `404` y `503` si la información no está disponible.
+
+## Bibliografía adicional (US-20)
+
+Enlaces de apoyo que el coach asocia a un problema asignado (tabla `bibliografia_problema`, ver
+`assets/migracion_bibliografia_problema.sql`). Todos requieren token Bearer.
+
+| Método y ruta (prefijo `/api`) | Quién | Resultado |
+| --- | --- | --- |
+| `GET /problems/bibliography/search?q=&problemId=` | coach | `200` búsqueda en la biblioteca |
+| `GET /problems/assigned/{competitionProblemId}/bibliography` | coach responsable o practicante `ACTIVO` (con clave si es privada) | `200` `{competitionProblemId, entries, canEdit}` |
+| `GET /competitions/{competitionId}/bibliography` | igual que el anterior | `200` `{competitionId, items:[{competitionProblemId, entries}]}` (solo problemas con enlaces) |
+| `POST /problems/assigned/{competitionProblemId}/bibliography` | coach responsable | `201` entrada creada |
+| `DELETE /problems/assigned/{competitionProblemId}/bibliography/{entryId}` | coach responsable | `204` |
+
+Cuerpo del `POST`:
+
+```json
+{ "title": "Libro de grafos", "url": "https://libros.example/grafos.pdf", "documentId": null }
+```
+
+- `title`: 3 a 200 caracteres. `url`: enlace `http`/`https` absoluto, sin espacios ni credenciales, hasta 500
+  caracteres. `documentId`: opcional, UUID de un recurso de la biblioteca. Los PDF de la biblioteca no se pueden
+  descargar, así que el enlace al libro electrónico siempre lo indica el coach.
+- Entrada: `{id, competitionProblemId, title, url, documentId, createdAt}`.
+
+Búsqueda (`q` de 2 a 100 caracteres; `problemId` opcional, el problema del reto):
+
+```json
+{ "query": "Constructivos", "status": "RELATED", "direct": [],
+  "related": [ { "documentId": "…", "title": "Algoritmos voraces", "source": "voraces.pdf",
+                 "topics": ["Algoritmos voraces"], "difficulty": "INTERMEDIO",
+                 "relatedTopic": "Algoritmos voraces", "reason": "…" } ],
+  "message": "No hay coincidencias directas para «Constructivos». …" }
+```
+
+- `status`: `OK` (coincidencias directas por título, archivo o tema), `RELATED` (sin coincidencia directa: temas
+  relacionados o material cuyo texto menciona lo buscado, cada uno con `reason`) o `NOT_FOUND` (nada pertinente:
+  `direct` y `related` vacíos y `message` invita a reintentar).
+- Errores `{message, errors, code?}`: `400` datos no válidos, `401`, `403` (otro coach, rol, sin membresía o
+  `CONTEST_KEY_REQUIRED`), `404`, `409` enlace repetido en el mismo problema, `503` biblioteca no disponible.

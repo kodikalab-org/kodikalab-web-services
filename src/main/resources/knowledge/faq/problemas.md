@@ -14,3 +14,6 @@ Abre el problema desde «Problemas»; la competencia debe estar en curso. Si es 
 
 ## ¿Cómo asigno problemas a mi grupo? (coach)
 En «Problemas» pulsa «Asignar problemas» (también puedes pedirle al asistente que te lleve ahí). Buscas en el catálogo por título o código y filtras por plataforma, dificultad o tema, o importas un problema con su código de Codeforces. Seleccionas, pulsas «Continuar», eliges el grupo y una competencia programada o en curso, ajustas letra, puntaje y color de globo, revisas y confirmas con «Asignar problemas». La asignación es para todo el grupo y luego la ves en «Problemas».
+
+## ¿Cómo agrego o veo la bibliografía de un problema?
+El coach, al crear un concurso o asignar problemas, abre «Agregar bibliografía adicional» en un problema, busca un libro en la biblioteca o escribe un título y un enlace http o https; también puede hacerlo después en los problemas asignados. Los practicantes del grupo ven los enlaces en «Bibliografía» dentro del problema y del concurso. En un concurso privado primero hay que ingresar la clave.
