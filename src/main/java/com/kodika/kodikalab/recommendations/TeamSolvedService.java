@@ -119,6 +119,15 @@ public class TeamSolvedService {
             log.warn("Team members are not available: {}", unavailable.getClass().getName());
             return TeamSolved.UNAVAILABLE;
         }
+        return review(active);
+    }
+
+    /** The same review for one person. The caller must have checked that they may be asked about. */
+    public TeamSolved solvedByMember(Integer userId) {
+        return review(List.of(userId));
+    }
+
+    private TeamSolved review(List<Integer> active) {
         long start = nanoTime.getAsLong();
         Map<String, Integer> solvers = new HashMap<>();
         int reviewed = 0;

@@ -51,7 +51,8 @@
       "t_conversacion_agente",
       "t_mensaje_agente",
       "t_competencia_acceso",
-      "t_fragmento_conocimiento"
+      "t_fragmento_conocimiento",
+      "t_bibliografia_problema"
     ],
     "relationshipIds": [
       "rel_usr_coa",
@@ -73,7 +74,9 @@
       "rel_usr_cag",
       "rel_cag_mag",
       "rel_cmp_acc",
-      "rel_usr_acc"
+      "rel_usr_acc",
+      "rel_cpp_bib",
+      "rel_usr_bib"
     ],
     "indexIds": [
       "ix_pg_unique",
@@ -752,6 +755,41 @@
           "createAt": 1791609606566
         }
       },
+      "t_bibliografia_problema": {
+        "id": "t_bibliografia_problema",
+        "name": "bibliografia_problema",
+        "comment": "Extensión aprobada: bibliografía adicional de un problema asignado (US-20); un enlace no se repite en la misma asignación.",
+        "columnIds": [
+          "c_bib_id",
+          "c_bib_cpp",
+          "c_bib_tit",
+          "c_bib_url",
+          "c_bib_doc",
+          "c_bib_usr",
+          "c_bib_en"
+        ],
+        "seqColumnIds": [
+          "c_bib_id",
+          "c_bib_cpp",
+          "c_bib_tit",
+          "c_bib_url",
+          "c_bib_doc",
+          "c_bib_usr",
+          "c_bib_en"
+        ],
+        "ui": {
+          "x": 2400.591,
+          "y": 260,
+          "zIndex": 28,
+          "widthName": 160,
+          "widthComment": 546,
+          "color": ""
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
       "t_fragmento_conocimiento": {
         "id": "t_fragmento_conocimiento",
         "name": "fragmento_conocimiento",
@@ -783,6 +821,146 @@
       }
     },
     "tableColumnEntities": {
+      "c_bib_id": {
+        "id": "c_bib_id",
+        "tableId": "t_bibliografia_problema",
+        "name": "id",
+        "comment": "PK",
+        "dataType": "SERIAL",
+        "default": "",
+        "options": 11,
+        "ui": {
+          "keys": 1,
+          "widthName": 160,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
+      "c_bib_cpp": {
+        "id": "c_bib_cpp",
+        "tableId": "t_bibliografia_problema",
+        "name": "competencia_problema_id",
+        "comment": "FK a competencia_problema.id; UNIQUE(competencia_problema_id, enlace)",
+        "dataType": "INT",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 2,
+          "widthName": 160,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
+      "c_bib_tit": {
+        "id": "c_bib_tit",
+        "tableId": "t_bibliografia_problema",
+        "name": "titulo",
+        "comment": "Título visible del material",
+        "dataType": "VARCHAR(200)",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 0,
+          "widthName": 160,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
+      "c_bib_url": {
+        "id": "c_bib_url",
+        "tableId": "t_bibliografia_problema",
+        "name": "enlace",
+        "comment": "Enlace http/https al libro o material",
+        "dataType": "VARCHAR(500)",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 0,
+          "widthName": 160,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
+      "c_bib_doc": {
+        "id": "c_bib_doc",
+        "tableId": "t_bibliografia_problema",
+        "name": "documento_id",
+        "comment": "Recurso de la biblioteca del que sale, si corresponde (sin FK)",
+        "dataType": "UUID",
+        "default": "",
+        "options": 0,
+        "ui": {
+          "keys": 0,
+          "widthName": 160,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
+      "c_bib_usr": {
+        "id": "c_bib_usr",
+        "tableId": "t_bibliografia_problema",
+        "name": "creado_por",
+        "comment": "FK a usuario.id (coach que lo agregó)",
+        "dataType": "INT",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 2,
+          "widthName": 160,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
+      "c_bib_en": {
+        "id": "c_bib_en",
+        "tableId": "t_bibliografia_problema",
+        "name": "creado_en",
+        "comment": "Momento en que se agregó",
+        "dataType": "TIMESTAMP WITH TIME ZONE",
+        "default": "",
+        "options": 8,
+        "ui": {
+          "keys": 0,
+          "widthName": 160,
+          "widthComment": 300,
+          "widthDataType": 162,
+          "widthDefault": 60
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
       "c_pra_district": {"id":"c_pra_district","tableId":"t_practicante","name":"distrito","comment":"Optional district","dataType":"VARCHAR(60)","default":"","options":0,"ui":{"keys":0,"widthName":100,"widthComment":160,"widthDataType":100,"widthDefault":60},"meta":{"updateAt":1793923200000,"createAt":1793923200000}},
       "c_pra_experience": {"id":"c_pra_experience","tableId":"t_practicante","name":"experiencia_meses","comment":"Optional months, 0..600","dataType":"INT","default":"","options":0,"ui":{"keys":0,"widthName":120,"widthComment":160,"widthDataType":100,"widthDefault":60},"meta":{"updateAt":1793923200000,"createAt":1793923200000}},
       "c_pra_time": {"id":"c_pra_time","tableId":"t_practicante","name":"franja_horaria","comment":"MANANA / TARDE / NOCHE, optional","dataType":"VARCHAR(10)","default":"","options":0,"ui":{"keys":0,"widthName":120,"widthComment":200,"widthDataType":100,"widthDefault":60},"meta":{"updateAt":1793923200000,"createAt":1793923200000}},
@@ -3487,6 +3665,66 @@
       }
     },
     "relationshipEntities": {
+      "rel_cpp_bib": {
+        "id": "rel_cpp_bib",
+        "identification": false,
+        "relationshipType": 4,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_competencia_problema",
+          "columnIds": [
+            "c_cpp_id"
+          ],
+          "x": 2400.591,
+          "y": 200,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_bibliografia_problema",
+          "columnIds": [
+            "c_bib_cpp"
+          ],
+          "x": 2400.591,
+          "y": 260,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
+      "rel_usr_bib": {
+        "id": "rel_usr_bib",
+        "identification": false,
+        "relationshipType": 4,
+        "startRelationshipType": 2,
+        "onDelete": 1,
+        "onUpdate": 1,
+        "start": {
+          "tableId": "t_usuario",
+          "columnIds": [
+            "c_usr_id"
+          ],
+          "x": 2400.591,
+          "y": 200,
+          "direction": 4
+        },
+        "end": {
+          "tableId": "t_bibliografia_problema",
+          "columnIds": [
+            "c_bib_usr"
+          ],
+          "x": 2400.591,
+          "y": 260,
+          "direction": 8
+        },
+        "meta": {
+          "updateAt": 1791609606567,
+          "createAt": 1791609606567
+        }
+      },
       "rel_usr_coa": {
         "id": "rel_usr_coa",
         "identification": true,

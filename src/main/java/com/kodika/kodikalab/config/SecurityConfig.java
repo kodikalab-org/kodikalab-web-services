@@ -86,6 +86,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/problems", "/problems/assign").hasRole(COACH)         // US-07
                         .requestMatchers(HttpMethod.POST, "/problems/codeforces/import").hasRole(COACH)           // US-07
                         .requestMatchers(HttpMethod.GET, "/problems/codeforces/search").hasRole(COACH)            // US-07
+                        .requestMatchers(HttpMethod.GET, "/problems/bibliography/search").hasRole(COACH)          // US-20
+                        .requestMatchers(HttpMethod.POST, "/problems/assigned/{competitionProblemId}/bibliography")
+                        .hasRole(COACH)                                                                           // US-20
+                        .requestMatchers(HttpMethod.DELETE,
+                                "/problems/assigned/{competitionProblemId}/bibliography/{entryId}")
+                        .hasRole(COACH)                                                                           // US-20
                         .requestMatchers(HttpMethod.POST, "/competitions").hasRole(COACH)                         // US-13
                         .requestMatchers(HttpMethod.PATCH, "/competitions/{competitionId}/status").hasRole(COACH) // US-13
                         .requestMatchers("/competitions/{competitionId}/official-result").hasRole(COACH)          // US-13

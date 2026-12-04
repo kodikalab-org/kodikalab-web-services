@@ -1,6 +1,7 @@
 package com.kodika.kodikalab.agent.app.tools;
 
 import com.kodika.kodikalab.agent.app.dto.ChartData;
+import com.kodika.kodikalab.agent.app.dto.ChoicesInfo;
 import com.kodika.kodikalab.agent.app.dto.ProblemInfo;
 import com.kodika.kodikalab.agent.app.dto.ResponseData;
 import com.kodika.kodikalab.agent.app.tools.ToolOutcome.Status;
@@ -15,6 +16,7 @@ import com.kodika.kodikalab.common.exception.BadRequestException;
 import com.kodika.kodikalab.common.exception.ForbiddenException;
 import com.kodika.kodikalab.common.exception.NotFoundException;
 import com.kodika.kodikalab.profiles.CurrentUserResolver;
+import com.kodika.kodikalab.recommendations.MemberRecommendationService;
 import com.kodika.kodikalab.recommendations.ProblemRecommendation;
 import com.kodika.kodikalab.recommendations.ProblemRecommendationService;
 import com.kodika.kodikalab.recommendations.RecommendationCriteria;
@@ -45,15 +47,19 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class InsightTools {
+    private static final int MAX_CHOICES = 10;
     private final CurrentUserResolver currentUserResolver;
     private final StudyGroupService groupService;
     private final TeamTopicReportService reportService;
     private final ProblemRecommendationService recommendationService;
     private final TeamPerformanceSummaryService summaryService;
 
+    private final MemberRecommendationService memberService;
+
     public InsightTools(CurrentUserResolver currentUserResolver, StudyGroupService groupService,
                         TeamTopicReportService reportService, ProblemRecommendationService recommendationService,
-                        TeamPerformanceSummaryService summaryService) {
+                        TeamPerformanceSummaryService summaryService, MemberRecommendationService memberService) {
+        this.memberService = memberService;
         this.summaryService = summaryService;
         this.currentUserResolver = currentUserResolver;
         this.groupService = groupService;
@@ -103,8 +109,90 @@ public class InsightTools {
                 ResponseData.from(context)));
     }
 
-    @Tool(name = "selectProblems", description = "Chooses which of the candidates returned by recommendProblems the "
-            + "coach sees. Call it once, after recommendProblems, using only the candidate keys it returned.")
+    @Tool(name = "recommendForMember", description = "Recommends Codeforces problems for ONE member of the coach's "
+            + "own teams, named by the coach (for example \"what do I recommend to Sergio\"). It returns candidates "
+            + "to choose from with selectProblems. When several people match, the application shows buttons to choose "
+            + "one. The application shows the problems and why each one was chosen, so do not list or invent them.")
+    public ToolOutcome recommendForMember(
+            @ToolParam(description = "The member's name exactly as the user wrote it, including a number in "
+                    + "parentheses if it has one.") String memberName,
+            @ToolParam(required = false, description = "Team name exactly as the user wrote it. Omit it when the "
+                    + "user did not name a team.") String teamName,
+            @ToolParam(required = false, description = "Topic the user asked for. Omit it for any "
+                    + "topic.") String topic,
+            @ToolParam(required = false, description = "Lowest difficulty rating, only if the user asked for "
+                    + "one.") Integer minDifficulty,
+            @ToolParam(required = false, description = "Highest difficulty rating, only if the user asked for "
+                    + "one.") Integer maxDifficulty,
+            ToolContext context) {
+        if (!isActiveCoach(currentUserResolver.currentUser())) {
+            return ToolOutcome.of(Status.DENIED, "Solo un coach activo puede pedir problemas para un integrante");
+        }
+        if (memberName == null || memberName.isBlank()) {
+            return ToolOutcome.of(Status.INSUFFICIENT_DATA, "Falta saber el nombre del integrante");
+        }
+        Integer namedTeam = null;
+        String namedTeamName = null;
+        if (teamName != null && !teamName.isBlank()) {
+            List<MyTeamResponse> own = groupService.findMyTeams();
+            List<MyTeamResponse> matches = matching(own, teamName);
+            if (matches.size() != 1) {
+                return askForTeam(own);
+            }
+            namedTeam = matches.getFirst().groupId();
+            namedTeamName = matches.getFirst().name();
+        }
+        Integer openTeam = context.getContext().get(ResponseData.TEAM_ID_KEY) instanceof Integer team ? team : null;
+        var criteria = new RecommendationCriteria(minDifficulty, maxDifficulty, topic);
+        MemberRecommendationService.Outcome outcome;
+        try {
+            outcome = memberService.recommend(memberName, namedTeam, openTeam, criteria);
+        } catch (ForbiddenException | NotFoundException | BadRequestException exception) {
+            return ToolOutcome.of(Status.DENIED, exception.getMessage());
+        }
+        ResponseData data = ResponseData.from(context);
+        return switch (outcome.status()) {
+            case NOT_FOUND -> ToolOutcome.of(Status.DENIED,
+                    "No encontré un integrante activo con ese nombre en tus grupos");
+            case AMBIGUOUS -> chooseMember(outcome.options(), namedTeamName, criteria, data);
+            case FOUND -> recommendation(outcome.result(), data);
+        };
+    }
+
+    /** The names only go to the screen; each button repeats the whole request for the chosen person. */
+    private static ToolOutcome chooseMember(List<MemberRecommendationService.Option> found, String teamName,
+                                            RecommendationCriteria criteria, ResponseData data) {
+        String rest = (teamName == null ? "" : " del grupo «" + teamName + "»") + filters(criteria);
+        data.setChoices(new ChoicesInfo("Elige un integrante", found.stream().limit(MAX_CHOICES)
+                .map(option -> new ChoicesInfo.Option(option.label(),
+                        "Grupo: " + String.join(", ", option.teams()),
+                        "Recomiéndame problemas para el integrante «" + option.label() + "»" + rest))
+                .toList()));
+        return ToolOutcome.of(Status.INSUFFICIENT_DATA, "Varios integrantes coinciden con ese nombre: la pantalla "
+                + "muestra botones para elegir. Pide que elija uno, sin listar nombres"
+                + (found.size() > MAX_CHOICES ? " (si falta, que escriba el nombre completo)" : ""));
+    }
+
+    private static String filters(RecommendationCriteria criteria) {
+        StringBuilder text = new StringBuilder();
+        if (criteria.topic() != null && !criteria.topic().isBlank()) {
+            text.append(", sobre el tema ").append(criteria.topic().strip());
+        }
+        Integer min = criteria.minDifficulty();
+        Integer max = criteria.maxDifficulty();
+        if (min != null && max != null) {
+            text.append(", con dificultad entre ").append(min).append(" y ").append(max);
+        } else if (min != null) {
+            text.append(", con dificultad desde ").append(min);
+        } else if (max != null) {
+            text.append(", con dificultad hasta ").append(max);
+        }
+        return text.toString();
+    }
+
+    @Tool(name = "selectProblems", description = "Chooses which of the candidates returned by recommendProblems or "
+            + "recommendForMember the coach sees. Call it once, after one of them, using only the candidate keys it "
+            + "returned.")
     public ToolOutcome selectProblems(
             @ToolParam(description = "The chosen candidates, each with its key.") List<ProblemSelection> selections,
             ToolContext context) {
@@ -119,7 +207,10 @@ public class InsightTools {
             return new ToolOutcome(Status.INSUFFICIENT_DATA, "No hay problemas que recomendar con sustento",
                     result.notices());
         }
-        chart(result.report(), data);
+        // Without platform results there is no report, and so nothing to chart.
+        if (result.report() != null) {
+            chart(result.report(), data);
+        }
         List<String> details = new ArrayList<>(CandidateSelection.offer(data,
                 result.problems().stream().map(InsightTools::card).toList(),
                 result.candidates().stream().map(InsightTools::card).toList()));

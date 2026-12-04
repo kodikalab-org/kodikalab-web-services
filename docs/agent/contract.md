@@ -73,7 +73,7 @@ datos**.
 
 | Campo | Tipo | Contenido |
 |---|---|---|
-| `choices` | objeto | `prompt` y `options` (máximo 10) con `label`, `detail` (texto o `null`) y `message`. Solo cuando el agente `actions` necesita que la persona elija (ver «Selecciones») |
+| `choices` | objeto | `prompt` y `options` (máximo 10) con `label`, `detail` (texto o `null`) y `message`. Solo cuando el agente `actions` necesita que la persona elija (ver «Selecciones») o cuando `insights` no sabe a qué integrante se refiere el coach (ver «Problemas para un integrante») |
 | `agent` | texto | `teams`, `insights`, `practice`, `navigation`, `actions`, `info` o `general` (conversación) |
 | `teams` | lista | `groupId`, `name`, `expectedLevel`, `sessionSchedule`, `maxCapacity`, `activeMembers` y `full` (mismo cálculo que `GET /teams`; la búsqueda solo ofrece grupos con cupo), `differences` (vacía = coincidencia exacta) |
 | `problems` | lista | `problemId`, `title`, `url`, `topic`, `difficulty`, `reason`, `source` (`CATALOG` o `CODEFORCES`) y `stage` (`WARMUP`, `LEVEL` o `CHALLENGE`; **se omite** fuera de un plan de concurso) |
@@ -196,7 +196,7 @@ inexistente o que no es UUID responde `404` `{ "message": "La conversación no e
 
 ### Recomendación de problemas para un coach (US-16)
 
-- **Temas:** los de menor cobertura (hasta 5), o el tema que pida el coach.
+- **Temas:** los de menor cobertura (hasta 5), o el tema que pida el coach (ver «Tema no trabajado»).
 - **Dificultad:** el rango pedido; si no, desde la mediana de lo que el equipo resolvió hasta 300 puntos más; sin
   historial con dificultad, de menor a mayor.
 - **Fuente:** primero el catálogo, sin problemas ya asignados al equipo. Si no alcanza para 3 por tema, Codeforces. Un
@@ -219,7 +219,37 @@ inexistente o que no es UUID responde `404` `{ "message": "La conversación no e
   (por ejemplo, «Grafos» → `graphs`, «Programación dinámica» → `dp`) ignorando mayúsculas y tildes. Un nombre fuera de
   la tabla solo coincide si es igual a la etiqueta.
 - **Asignación:** el chat no asigna. El coach marca las tarjetas y usa «Asignar seleccionados» en la aplicación.
-- Sin datos suficientes, sin opciones o sin acceso, no se propone nada y el mensaje explica la condición.
+- Sin opciones o sin acceso, no se propone nada y el mensaje explica la condición.
+- **Equipo sin historial:** si el reporte de temas no puede armarse porque faltan integrantes activos, asignaciones en
+  competencias finalizadas o resoluciones definitivas, las propuestas salen de Codeforces (con o sin tema) y un aviso
+  dice que no se basan en resultados de la plataforma; no se señalan temas débiles y la respuesta no trae `chart`. La
+  dificultad es el rango pedido; si no, desde la mediana del rating guardado de los integrantes activos hasta 300 puntos
+  más; sin ratings, igual a partir del nivel esperado del grupo (principiante 900, intermedio 1200, avanzado 1600); sin
+  ninguno, de menor a mayor. La propiedad del grupo se comprueba antes de leer nada. Otros errores de datos del reporte
+  se siguen informando como antes.
+- **Tema no trabajado:** un tema sin actividad del equipo (con sus sinónimos en Codeforces) se busca en Codeforces, con
+  un aviso que además lista los temas disponibles.
+- En ambos casos se excluyen lo ya asignado y lo que resolvió la mitad o más de los integrantes revisados. Un problema
+  que ya está en el catálogo llega con `problemId` y `source: "CATALOG"`; el resto, como `CODEFORCES`.
+
+### Problemas para un integrante (agente `insights`)
+
+La tool `recommendForMember` recibe solo lo conversado: `memberName`, `teamName`, `topic`, `minDifficulty` y
+`maxDifficulty`. Quién pregunta sale de la sesión.
+
+- **A quién:** solo integrantes `ACTIVO` de grupos del propio coach. Vale el nombre completo o palabras completas de él.
+  Si no hay coincidencia, la respuesta es la misma exista o no esa persona: «No encontré un integrante activo con ese
+  nombre en tus grupos».
+- **Ambigüedad:** primero decide el grupo abierto o nombrado; si aún hay varias personas, la respuesta trae `choices`
+  (`prompt` «Elige un integrante», máximo 10; `label` es el nombre, numerado «(1)», «(2)» entre homónimos; `detail` son
+  sus grupos). Cada `message` repite la petición con el tema y la dificultad y pasa por el router como un mensaje normal.
+- **Dificultad:** el rango pedido; si no, alrededor de su rating guardado, la mediana de al menos 5 resueltos en
+  Codeforces o su nivel declarado, ajustado a su objetivo como en la práctica del practicante. Un aviso dice cuál se usó.
+- **Fuente:** Codeforces, sin lo que ya resolvió ni lo asignado al grupo. Sin usuario de Codeforces o sin respuesta se
+  avisa que no se pudo excluir lo resuelto; sin el problemset no se propone nada. El historial comparte la caché de una
+  hora de la revisión del equipo.
+- **Privacidad:** el modelo no recibe correo, usuario de Codeforces ni identificadores; las tarjetas no llevan nombres.
+- La asignación sigue siendo para todo el grupo.
 
 ### Perfil de Codeforces bajo demanda (agente `practice`)
 

@@ -3,6 +3,7 @@ package com.kodika.kodikalab.architecture;
 import com.kodika.kodikalab.analytics.TeamRankingSnapshot;
 import com.kodika.kodikalab.competitions.category.Category;
 import com.kodika.kodikalab.competitions.competition.Competition;
+import com.kodika.kodikalab.competitions.bibliography.ProblemBibliography;
 import com.kodika.kodikalab.competitions.competitionaccess.CompetitionAccess;
 import com.kodika.kodikalab.competitions.competitionproblem.CompetitionProblem;
 import com.kodika.kodikalab.competitions.problemresolution.ProblemResolution;
@@ -68,7 +69,7 @@ class RuntimeBoundaryTests {
                         Topic.class.getName(), ProblemTopic.class.getName(), Material.class.getName(),
                         TeamRankingSnapshot.class.getName(), OfficialResult.class.getName(),
                         AgentConversation.class.getName(), AgentMessage.class.getName(),
-                        CompetitionAccess.class.getName());
+                        CompetitionAccess.class.getName(), ProblemBibliography.class.getName());
         assertThat(context.getBeansOfType(JpaRepository.class).keySet())
                 .containsExactlyInAnyOrder("userRepository", "practitionerProfileRepository",
                         "coachProfileRepository", "studyGroupRepository", "groupMembershipRepository",
@@ -76,7 +77,7 @@ class RuntimeBoundaryTests {
                         "categoryRepository", "problemRepository", "topicRepository", "problemTopicRepository",
                         "materialRepository", "teamRankingSnapshotRepository", "officialResultRepository",
                         "agentConversationRepository", "agentMessageRepository",
-                        "competitionAccessRepository");
+                        "competitionAccessRepository", "problemBibliographyRepository");
         assertThat(context.containsBean("legacyAuthController")).isFalse();
         assertThat(context.containsBean("legacyAuthService")).isFalse();
     }
@@ -109,7 +110,11 @@ class RuntimeBoundaryTests {
                         "/agent/conversations", "/agent/conversations/{id}", "/agent/conversations/{id}",
                         "/agent/conversations/{id}", "/knowledge/resources",
                         "/knowledge/resources/for-problem/{competitionProblemId}", "/knowledge/documents",
-                        "/knowledge/documents", "/knowledge/documents/{documentId}");
+                        "/knowledge/documents", "/knowledge/documents/{documentId}",
+                        "/problems/bibliography/search", "/competitions/{competitionId}/bibliography",
+                        "/problems/assigned/{competitionProblemId}/bibliography",
+                        "/problems/assigned/{competitionProblemId}/bibliography",
+                        "/problems/assigned/{competitionProblemId}/bibliography/{entryId}");
     }
 
     @Test
