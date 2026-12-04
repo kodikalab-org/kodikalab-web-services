@@ -416,7 +416,7 @@ class IndependentProgressIntegrationTests {
         int competition = jdbc.queryForObject("""
                 INSERT INTO competencia(grupo_id, nombre_evento, fecha_inicio, fecha_fin, estado)
                 VALUES (?, 'Competencia Prueba', CURRENT_TIMESTAMP - INTERVAL '6 hours',
-                    CURRENT_TIMESTAMP - INTERVAL '1 hour', 'EN_CURSO') RETURNING id
+                    CURRENT_TIMESTAMP + INTERVAL '2 days', 'EN_CURSO') RETURNING id
                 """, Integer.class, groupId);
         return jdbc.queryForObject("""
                 INSERT INTO competencia_problema(competencia_id, problema_id, orden_letra) VALUES (?, ?, 'A') RETURNING id

@@ -181,7 +181,8 @@ class TopicReportIntegrationTests {
         mvc.perform(get(path(teamId)).contextPath("/api").with(Bearer.of(session)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errors.resolutions").exists());
-        jdbc.update("UPDATE competencia SET estado = 'PROGRAMADA' WHERE grupo_id = ?", teamId);
+        jdbc.update("UPDATE competencia SET estado = 'PROGRAMADA', fecha_inicio = CURRENT_TIMESTAMP + INTERVAL '1 day', "
+                + "fecha_fin = CURRENT_TIMESTAMP + INTERVAL '2 days' WHERE grupo_id = ?", teamId);
         mvc.perform(get(path(teamId)).contextPath("/api").with(Bearer.of(session)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errors.assignments").exists());
@@ -248,9 +249,11 @@ class TopicReportIntegrationTests {
     private int assign(int groupId, int problemId, String status) {
         int competition = jdbc.queryForObject("""
                 INSERT INTO competencia(grupo_id, nombre_evento, fecha_inicio, fecha_fin, estado)
-                VALUES (?, 'Competencia Prueba', CURRENT_TIMESTAMP - INTERVAL '6 hours',
-                    CURRENT_TIMESTAMP - INTERVAL '1 hour', ?) RETURNING id
-                """, Integer.class, groupId, status);
+                VALUES (?, 'Competencia Prueba',
+                    CURRENT_TIMESTAMP + CASE WHEN ? = 'PROGRAMADA' THEN INTERVAL '1 day' ELSE INTERVAL '-6 hours' END,
+                    CURRENT_TIMESTAMP + CASE WHEN ? = 'FINALIZADA' THEN INTERVAL '-1 hour' ELSE INTERVAL '2 days' END,
+                    ?) RETURNING id
+                """, Integer.class, groupId, status, status, status);
         return jdbc.queryForObject("""
                 INSERT INTO competencia_problema(competencia_id, problema_id, orden_letra)
                 VALUES (?, ?, 'A') RETURNING id

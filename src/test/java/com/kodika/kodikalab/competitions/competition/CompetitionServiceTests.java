@@ -22,7 +22,9 @@ import com.kodika.kodikalab.users.Role;
 import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
 import jakarta.persistence.EntityManager;
+import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -70,7 +72,8 @@ class CompetitionServiceTests {
         entityManager = mock(EntityManager.class);
         memberships = mock(GroupMembershipService.class);
         access = mock(CompetitionAccessService.class);
-        service = new CompetitionServiceImpl(repository, groups, resolver, encoder, entityManager, memberships, access);
+        // Antes del inicio: aquí el estado solo cambia por las acciones del coach.
+        service = serviceAt(START.minusDays(1));
         coach = user(10, Role.COACH, UserStatus.ACTIVO);
         when(resolver.currentUser()).thenReturn(coach);
         when(groups.findSummaryById(1)).thenReturn(Optional.of(new StudyGroupSummary(1, 10)));
@@ -91,6 +94,11 @@ class CompetitionServiceTests {
             competition.setId(7);
             return competition;
         });
+    }
+
+    private CompetitionService serviceAt(OffsetDateTime now) {
+        return new CompetitionServiceImpl(repository, groups, resolver, encoder, entityManager, memberships, access,
+                Clock.fixed(now.toInstant(), ZoneOffset.UTC));
     }
 
     @Test
@@ -385,6 +393,37 @@ class CompetitionServiceTests {
         assertThatThrownBy(() -> service.changeStatus(7, statusRequest(target))).isInstanceOf(ConflictException.class)
                 .hasMessageContaining(current.name()).hasMessageContaining(target.name());
         assertThat(competition.getStatus()).isEqualTo(current);
+        verify(repository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @MethodSource("statesTheScheduleAlreadyReached")
+    void askingForAStateTheScheduleAlreadyReachedReturnsTheCompetition(CompetitionStatus stored,
+            CompetitionStatus target, OffsetDateTime now) {
+        Competition competition = competition(7, 1, stored);
+        when(repository.findForUpdate(7)).thenReturn(Optional.of(competition));
+
+        assertThat(serviceAt(now).changeStatus(7, statusRequest(target)).status()).isEqualTo(target);
+        assertThat(competition.getStatus()).isEqualTo(target);
+    }
+
+    static Stream<Arguments> statesTheScheduleAlreadyReached() {
+        return Stream.of(
+                Arguments.of(CompetitionStatus.PROGRAMADA, CompetitionStatus.EN_CURSO, START),
+                Arguments.of(CompetitionStatus.EN_CURSO, CompetitionStatus.EN_CURSO, START.plusMinutes(1)),
+                Arguments.of(CompetitionStatus.EN_CURSO, CompetitionStatus.FINALIZADA, END),
+                Arguments.of(CompetitionStatus.FINALIZADA, CompetitionStatus.FINALIZADA, END.plusDays(1)),
+                // El coach finaliza antes de que se guarde el inicio que el horario ya produjo.
+                Arguments.of(CompetitionStatus.PROGRAMADA, CompetitionStatus.FINALIZADA, START.plusMinutes(1)));
+    }
+
+    @Test
+    void aCompetitionWhoseEndPassedCannotBeStartedEvenIfItIsStillStoredAsScheduled() {
+        Competition competition = competition(7, 1, CompetitionStatus.PROGRAMADA);
+        when(repository.findForUpdate(7)).thenReturn(Optional.of(competition));
+
+        assertThatThrownBy(() -> serviceAt(END).changeStatus(7, statusRequest(CompetitionStatus.EN_CURSO)))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("de FINALIZADA a EN_CURSO");
         verify(repository, never()).save(any());
     }
 

@@ -457,7 +457,7 @@ class AssignmentsIntegrationTests {
         int problem = createProblem("Privada", null, null);
         String created = body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
                 + ",\"eventName\":\"Simulacro privado\",\"accessType\":\"PRIVADO_PASS\",\"accessKey\":\"secreto-123\","
-                + "\"startsAt\":\"2026-12-01T09:00:00-05:00\",\"endsAt\":\"2026-12-01T14:00:00-05:00\"}")
+                + "\"startsAt\":\"2030-12-01T09:00:00-05:00\",\"endsAt\":\"2030-12-01T14:00:00-05:00\"}")
                 .andExpect(status().isCreated()));
         int competitionId = JsonPath.read(created, "$.id");
         assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]").andExpect(status().isCreated());
@@ -479,8 +479,8 @@ class AssignmentsIntegrationTests {
         int problem = createProblem("Privada clave", "CSES-KEY", null);
         int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
                 + ",\"eventName\":\"Simulacro con clave\",\"accessType\":\"PRIVADO_PASS\","
-                + "\"accessKey\":\"secreto-123\",\"startsAt\":\"2026-12-01T09:00:00-05:00\","
-                + "\"endsAt\":\"2026-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+                + "\"accessKey\":\"secreto-123\",\"startsAt\":\"2030-12-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2030-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
         int assignment = JsonPath.read(body(assign(coachSession, competitionId, "[{\"problemId\":" + problem + "}]")
                 .andExpect(status().isCreated())), "$.assigned[0].competitionProblemId");
         changeStatus(coachSession, competitionId, "EN_CURSO").andExpect(status().isOk());
@@ -719,8 +719,8 @@ class AssignmentsIntegrationTests {
         assign(coachSession, second, "[{\"problemId\":" + problem + "}]").andExpect(status().isCreated());
         int third = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
                 + ",\"eventName\":\"Listado privado\",\"accessType\":\"PRIVADO_PASS\","
-                + "\"accessKey\":\"clave-secreta-9\",\"startsAt\":\"2026-11-01T09:00:00-05:00\","
-                + "\"endsAt\":\"2026-11-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+                + "\"accessKey\":\"clave-secreta-9\",\"startsAt\":\"2030-11-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2030-11-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
 
         for (String session : List.of(coachSession, memberSession)) {
             mvc.perform(get("/api/competitions").contextPath("/api").with(Bearer.of(session)).param("teamId", "" + teamId))
@@ -786,8 +786,8 @@ class AssignmentsIntegrationTests {
     void concurrentValidationsOfTheSameKeyStoreASingleGrant() throws Exception {
         int competitionId = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
                 + ",\"eventName\":\"Clave concurrente\",\"accessType\":\"PRIVADO_PASS\","
-                + "\"accessKey\":\"k-123\",\"startsAt\":\"2026-12-01T09:00:00-05:00\","
-                + "\"endsAt\":\"2026-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+                + "\"accessKey\":\"k-123\",\"startsAt\":\"2030-12-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2030-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
         ExecutorService executor = Executors.newFixedThreadPool(4);
         try {
             List<Future<Integer>> futures = new ArrayList<>();
@@ -879,7 +879,7 @@ class AssignmentsIntegrationTests {
         String unique = name + " " + UUID.randomUUID().toString().substring(0, 6);
         int id = JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
                 + ",\"eventName\":\"" + unique + "\",\"status\":\"PROGRAMADA\","
-                + "\"startsAt\":\"2026-12-01T09:00:00-05:00\",\"endsAt\":\"2026-12-01T14:00:00-05:00\"}")
+                + "\"startsAt\":\"2030-12-01T09:00:00-05:00\",\"endsAt\":\"2030-12-01T14:00:00-05:00\"}")
                 .andExpect(status().isCreated())), "$.id");
         // Una competencia nueva siempre nace PROGRAMADA; los demás estados se alcanzan avanzando paso a paso.
         if (!state.equals("PROGRAMADA")) {

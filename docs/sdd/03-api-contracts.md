@@ -1048,7 +1048,7 @@ de `teamId`. Es el paso previo para registrar su resultado oficial y para asigna
 | `accessKey` | Obligatoria con `PRIVADO_PASS` (máximo 72 bytes UTF-8); no se admite con `PUBLICO_GRUPO`. Se guarda solo como hash BCrypt y nunca se devuelve. |
 | `penaltyRule` | `ICPC_20_MIN` (por defecto) o `IOI_POINTS`. |
 | `scoreboardFreezeMinutes` | Opcional, entre 0 y la duración. Por defecto 60, o la duración si esta es menor. |
-| `status` | `PROGRAMADA` (por defecto), `EN_CURSO` o `FINALIZADA`. Se respeta el valor enviado; no se infiere de las fechas. Permite registrar eventos pasados. Lo habitual es crearla `PROGRAMADA` y que el coach la inicie y la finalice (ver "Ciclo de vida de la competencia"). |
+| `status` | `PROGRAMADA` (por defecto), `EN_CURSO` o `FINALIZADA`. Solo se admite crearla `PROGRAMADA`; después el estado sigue el horario o lo adelanta el coach (ver "Ciclo de vida de la competencia"). |
 | `startsAt`, `endsAt` | Obligatorias, ISO-8601 con zona; `endsAt` al menos un minuto posterior a `startsAt`. |
 
 `durationMinutes` no se envía: se calcula como los minutos entre `startsAt` y `endsAt`. La respuesta devuelve
@@ -1073,18 +1073,26 @@ en el servicio, por lo que dos solicitudes simultáneas idénticas podrían crea
 
 Devuelve `200` con la competencia (la misma forma que `POST /api/competitions`, sin la clave de acceso). El estado solo
 avanza un paso: `PROGRAMADA`, `EN_CURSO`, `FINALIZADA`. No retrocede ni se salta un paso, y `FINALIZADA` es definitivo.
-`startsAt` y `endsAt` son informativos: el estado lo cambia el coach, no el reloj.
+El estado también sigue el horario: `PROGRAMADA` pasa a `EN_CURSO` desde `startsAt`, y `EN_CURSO` pasa a `FINALIZADA`
+desde `endsAt` (una `PROGRAMADA` cuyo fin ya pasó queda `FINALIZADA`). No hay tarea programada: el cambio se guarda antes
+de atender cualquier petición (salvo `/api/auth/**`), así que listados, clasificación, problemas asignados, envíos,
+resultados oficiales, reportes y el asistente ven el mismo estado. Solo avanza, por lo que un inicio o un cierre
+adelantado por el coach se mantiene.
+
+Pedir con `PATCH` el estado que el horario ya alcanzó responde `200` con la competencia (por ejemplo `EN_CURSO` entre
+`startsAt` y `endsAt`). Pedir uno anterior responde `409`.
 
 | Estado | Qué permite |
 | --- | --- |
-| `PROGRAMADA` | Asignar problemas. No se registran resoluciones (`409`: el coach debe iniciar la competencia). |
+| `PROGRAMADA` | Asignar problemas. No se registran resoluciones (`409`: la competencia aún no ha comenzado). |
 | `EN_CURSO` | Asignar problemas y registrar resoluciones. |
-| `FINALIZADA` | Confirmar el resultado oficial y generar el reporte de temas (US-12). Los practicantes todavía pueden registrar resoluciones (repaso); ya no se asignan problemas (`409`). |
+| `FINALIZADA` | Confirmar el resultado oficial y generar el reporte de temas (US-12). Ya no se registran ni verifican resoluciones, ni se asignan problemas (`409`). |
 
 Errores `{ "message": "...", "errors": {} }`: `400` cuerpo inválido o `status` ausente o desconocido (`errors.status`) e
 identificador no numérico; `401` sin token válido; `403` cuenta no coach o coach de otro equipo; `404` competencia
 inexistente; `409` transición no permitida (el mensaje nombra los dos estados); `503` persistencia no disponible. Dos
-solicitudes simultáneas se serializan: una cambia el estado y la otra recibe `409`.
+solicitudes simultáneas se serializan: una cambia el estado y la otra recibe `409` (salvo que el horario ya hubiera
+alcanzado ese estado: ambas reciben `200`).
 
 ## Competencias de un equipo
 
@@ -1229,8 +1237,8 @@ Registra un `ACCEPTED` manual provisional y devuelve `201` con `resolution` (DTO
 declarado cuenta igual en el ranking (US-11) y en el reporte de temas (US-12) hasta que US-09 lo sustituya por un
 registro verificado. Rechaza otro
 `ACCEPTED` para la misma membresía/asignación sin modificar los intentos anteriores. Otros equipos o
-competencias conservan registros independientes. Mientras la competencia está `PROGRAMADA` responde `409` (el coach
-debe iniciarla con `PATCH /competitions/{competitionId}/status`) y también cuando está `FINALIZADA` (`409`); solo se permite durante `EN_CURSO`. La importación de Codeforces cuenta únicamente los envíos con `startsAt <= hora <= endsAt`.
+competencias conservan registros independientes. Mientras la competencia está `PROGRAMADA` responde `409` (empieza a su
+hora de inicio, o antes si el coach la inicia con `PATCH /competitions/{competitionId}/status`) y también cuando está `FINALIZADA` (`409`); solo se permite durante `EN_CURSO`. La importación de Codeforces cuenta únicamente los envíos con `startsAt <= hora <= endsAt`.
 
 GET devuelve `200` con `teamId`, `membershipId`, `userId` y `acceptedProblems`: problemas distintos aceptados
 del practicante en ese equipo, según US-11. Sin actividad, el conteo es cero. POST recalcula ese avance antes

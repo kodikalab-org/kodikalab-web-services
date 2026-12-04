@@ -142,7 +142,9 @@ class OfficialResultIntegrationTests {
         create(competitionId, "{\"finalPosition\":0,\"solvedProblems\":-1}", session, 400);
         create(competitionId, "{\"confirm\":true}", session, 400);
         assertThat(countResults()).isZero();
-        jdbc.update("UPDATE competencia SET estado = 'EN_CURSO' WHERE id = ?", competitionId);
+        // En curso según su horario: si el fin hubiera pasado, quedaría FINALIZADA al consultarla.
+        jdbc.update("UPDATE competencia SET estado = 'EN_CURSO', fecha_fin = CURRENT_TIMESTAMP + INTERVAL '1 day' "
+                + "WHERE id = ?", competitionId);
         create(competitionId, "{\"finalPosition\":1,\"solvedProblems\":2,\"confirm\":true}", session, 400);
         create(competitionId, "{}", session, 201);
         mvc.perform(put(path(competitionId)).contextPath("/api").with(Bearer.of(session))
@@ -335,7 +337,7 @@ class OfficialResultIntegrationTests {
     @Test
     void invalidOrDuplicateCompetitionsAreNotStored() throws Exception {
         postCompetition("{\"teamId\":" + teamId + ",\"eventName\":\"  \","
-                + "\"startsAt\":\"2026-10-01T14:00:00-05:00\",\"endsAt\":\"2026-10-01T13:00:00-05:00\"}", session)
+                + "\"startsAt\":\"2030-10-01T14:00:00-05:00\",\"endsAt\":\"2030-10-01T13:00:00-05:00\"}", session)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.eventName").exists())
                 .andExpect(jsonPath("$.errors.endsAt").exists());
@@ -359,7 +361,7 @@ class OfficialResultIntegrationTests {
 
     private static String competitionBody(int forTeam, String name, String state, String extra) {
         return "{\"teamId\":" + forTeam + ",\"eventName\":\"" + name + "\","
-                + "\"startsAt\":\"2026-10-01T09:00:00-05:00\",\"endsAt\":\"2026-10-01T14:00:00-05:00\""
+                + "\"startsAt\":\"2030-10-01T09:00:00-05:00\",\"endsAt\":\"2030-10-01T14:00:00-05:00\""
                 + (state == null ? "" : ",\"status\":\"" + state + "\"")
                 + (extra == null ? "" : "," + extra) + "}";
     }
