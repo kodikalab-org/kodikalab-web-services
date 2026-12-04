@@ -23,11 +23,14 @@ import com.kodika.kodikalab.users.User;
 import com.kodika.kodikalab.users.UserStatus;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -45,11 +48,21 @@ public class CompetitionServiceImpl implements CompetitionService {
     private final EntityManager entityManager;
     private final GroupMembershipService membershipService;
     private final CompetitionAccessService accessService;
+    private final Clock clock;
 
+    @Autowired
     public CompetitionServiceImpl(CompetitionRepository competitionRepository, StudyGroupService groupService,
                                   CurrentUserResolver currentUserResolver, PasswordEncoder passwordEncoder,
                                   EntityManager entityManager, GroupMembershipService membershipService,
                                   CompetitionAccessService accessService) {
+        this(competitionRepository, groupService, currentUserResolver, passwordEncoder, entityManager,
+                membershipService, accessService, Clock.systemUTC());
+    }
+
+    CompetitionServiceImpl(CompetitionRepository competitionRepository, StudyGroupService groupService,
+                           CurrentUserResolver currentUserResolver, PasswordEncoder passwordEncoder,
+                           EntityManager entityManager, GroupMembershipService membershipService,
+                           CompetitionAccessService accessService, Clock clock) {
         this.competitionRepository = competitionRepository;
         this.groupService = groupService;
         this.currentUserResolver = currentUserResolver;
@@ -57,6 +70,7 @@ public class CompetitionServiceImpl implements CompetitionService {
         this.entityManager = entityManager;
         this.membershipService = membershipService;
         this.accessService = accessService;
+        this.clock = clock;
     }
 
     @Override
@@ -185,7 +199,13 @@ public class CompetitionServiceImpl implements CompetitionService {
         if (current == null) {
             throw new ConflictException("La competencia no tiene un estado registrado");
         }
-        if (!current.canAdvanceTo(target)) {
+        // El horario cuenta aunque aún no se haya guardado. Pedir un estado que el horario ya alcanzó no es un error.
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        current = current.following(competition.getStartsAt(), competition.getEndsAt(), now);
+        boolean reachedBySchedule = current == target && target != CompetitionStatus.PROGRAMADA
+                && CompetitionStatus.PROGRAMADA.following(competition.getStartsAt(), competition.getEndsAt(), now)
+                == target;
+        if (!reachedBySchedule && !current.canAdvanceTo(target)) {
             throw new ConflictException("No se puede pasar la competencia de " + current + " a " + target
                     + ": el estado solo avanza de PROGRAMADA a EN_CURSO y de EN_CURSO a FINALIZADA");
         }

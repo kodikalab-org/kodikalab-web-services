@@ -41,7 +41,6 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.convert.DurationStyle;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
@@ -415,9 +414,10 @@ public class AgentService {
         return system.append("\n\n").append(language()).toString();
     }
 
+    /** The language comes from what the person writes, never from the browser, which may ask for another one. */
     private static String language() {
-        return "en".equals(LocaleContextHolder.getLocale().getLanguage())
-                ? "Always answer in English." : "Responde siempre en español latinoamericano.";
+        return "Responde siempre en español latinoamericano, salvo que el mensaje de la persona esté escrito en otro "
+                + "idioma; en ese caso responde en ese idioma. El idioma de las tools y de sus datos no cuenta.";
     }
 
     private static String systemPrompt(AgentDefinition agent, boolean teamOpen) {

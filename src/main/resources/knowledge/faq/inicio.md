@@ -14,7 +14,7 @@ Además, el botón «Asistente», abajo a la derecha, abre el chat para pedir ay
 KodikaLab sirve para organizar y seguir el entrenamiento de tus grupos. El menú superior tiene «Inicio», «Problemas», «Concursos», «Grupos» y «Recursos», y en el menú de tu usuario están «Mi perfil» y «Editar perfil». Un recorrido para empezar:
 1. En «Grupos» pulsa «Crear grupo» y comparte su código de invitación.
 2. Revisa los ingresos en la pestaña «Solicitudes» de tu grupo.
-3. En «Concursos» crea un concurso para el grupo y usa «Iniciar» cuando deba empezar.
+3. En «Concursos» crea un concurso para el grupo; empieza solo a su hora de inicio, o antes si usas «Iniciar».
 4. Asigna problemas al concurso desde «Problemas» con «Asignar problemas».
 5. Sigue el avance en las pestañas «Integrantes» y «Progreso» del grupo.
 6. En «Concursos», con «Resultados oficiales», guarda la posición y los problemas resueltos de cada competencia.

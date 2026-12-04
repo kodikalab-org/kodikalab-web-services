@@ -56,12 +56,6 @@ class AgentConversationTests {
     private final User user = mock(User.class);
     private AgentService service;
 
-    /** The reply language follows the request locale, which otherwise falls back to the one of the machine. */
-    @BeforeEach
-    void requestInSpanish() {
-        LocaleContextHolder.setLocale(Locale.forLanguageTag("es-PE"));
-    }
-
     @AfterEach
     void forgetTheRequestLocale() {
         LocaleContextHolder.resetLocaleContext();
@@ -105,6 +99,20 @@ class AgentConversationTests {
         assertThat(conversationPrompt().getSystemMessage().getText())
                 .contains("## Especialidad", "Responde siempre en español")
                 .doesNotContain("máximo de tres frases", "todavía no está disponible para realizarse");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"general", "info"})
+    void theAssistantAnswersInSpanishEvenWhenTheBrowserAsksForEnglish(String agent) {
+        LocaleContextHolder.setLocale(Locale.US);
+        modelAnswers("{\"agent\":\"" + agent + "\"}", "Puedo ayudarte con esto.");
+
+        chat("¿Qué funcionalidades tienes?");
+
+        assertThat(conversationPrompt().getSystemMessage().getText())
+                .contains("Responde siempre en español latinoamericano, salvo que el mensaje de la persona esté "
+                        + "escrito en otro idioma; en ese caso responde en ese idioma.")
+                .doesNotContain("Always answer in English");
     }
 
     @Test

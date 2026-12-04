@@ -219,8 +219,8 @@ class BibliographyIntegrationTests {
         String key = accessType.equals("PRIVADO_PASS") ? ",\"accessKey\":\"k-123\"" : "";
         return JsonPath.read(body(send("/api/competitions", coachSession, "{\"teamId\":" + teamId
                 + ",\"eventName\":\"Reto " + UUID.randomUUID().toString().substring(0, 8) + "\",\"accessType\":\""
-                + accessType + "\"" + key + ",\"startsAt\":\"2026-12-01T09:00:00-05:00\","
-                + "\"endsAt\":\"2026-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
+                + accessType + "\"" + key + ",\"startsAt\":\"2030-12-01T09:00:00-05:00\","
+                + "\"endsAt\":\"2030-12-01T14:00:00-05:00\"}").andExpect(status().isCreated())), "$.id");
     }
 
     private int assignment(int competitionId) throws Exception {

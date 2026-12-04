@@ -15,7 +15,9 @@ public interface CompetitionService {
 
     /**
      * El coach responsable inicia o finaliza la competencia. El estado solo avanza un paso: PROGRAMADA, EN_CURSO,
-     * FINALIZADA. Bloquea la competencia mientras cambia, para que no se mezcle con una asignación de problemas.
+     * FINALIZADA. El horario también lo avanza (ver {@link CompetitionStatus#following}); estas acciones permiten
+     * hacerlo antes, y pedir un estado que el horario ya alcanzó responde con la competencia. Bloquea la competencia
+     * mientras cambia, para que no se mezcle con una asignación de problemas.
      */
     CompetitionResponse changeStatus(Integer competitionId, ChangeCompetitionStatusRequest request);
 
