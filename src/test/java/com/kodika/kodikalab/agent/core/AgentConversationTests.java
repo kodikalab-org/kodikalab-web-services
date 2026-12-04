@@ -11,7 +11,9 @@ import com.kodika.kodikalab.users.UserStatus;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +28,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -52,6 +55,17 @@ class AgentConversationTests {
     private final ChatModel model = mock(ChatModel.class);
     private final User user = mock(User.class);
     private AgentService service;
+
+    /** The reply language follows the request locale, which otherwise falls back to the one of the machine. */
+    @BeforeEach
+    void requestInSpanish() {
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("es-PE"));
+    }
+
+    @AfterEach
+    void forgetTheRequestLocale() {
+        LocaleContextHolder.resetLocaleContext();
+    }
 
     @BeforeEach
     @SuppressWarnings("unchecked")
